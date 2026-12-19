@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard options.output == nil else { return .terminateNow }
         terminating = true
+        PermissionHelper.shared.close()
         state.end()
         LightspeedSession.afterStops { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
@@ -91,6 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         state.setWindowVisible(false)
         state.stopTesting()
         state.input.closeEditor()
+        PermissionHelper.shared.close()
         // Make the menu available before removing the Dock entry. Minimize,
         // Hide and closing a secondary window do not enter this mode.
         state.input.setMainWindowClosed(true)

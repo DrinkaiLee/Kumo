@@ -62,7 +62,7 @@ final class InputController: NSObject, ObservableObject {
     @Published private(set) var active = false
     @Published private(set) var switching = false
     @Published private(set) var message = ""
-    @Published private(set) var login = false
+    @Published private(set) var login = LoginPolicy()
     @Published private(set) var hiddenIcon = false
     @Published private(set) var scope: String?
     var selectedRule: Application? { preset.rule(scope) }
@@ -146,7 +146,7 @@ final class InputController: NSObject, ObservableObject {
         engine.hardware = hub
         hub.onChange = { [weak self] in self?.objectWillChange.send() }
         hub.onButton = { [weak self] mouse, key, down in self?.engine.hardwareEvent(mouse, key, down) }
-        login = SMAppService.mainApp.status == .enabled
+        refreshLogin()
         hiddenIcon = prefs.bool(forKey: hideKey)
         requested = DriverPolicy(preference: prefs.object(forKey: wanted) as? Bool).requested
         statusMenu.onShow = { [weak self] in self?.showWindow?() }
@@ -166,10 +166,7 @@ final class InputController: NSObject, ObservableObject {
         case .tick: break
         case .focus:
             engine.focusChanged()
-            if NSApp.isActive {
-                let registered = SMAppService.mainApp.status == .enabled
-                if registered != login { login = registered }
-            }
+            if NSApp.isActive { refreshLogin() }
         case .display:
             engine.displayChanged()
             return
@@ -177,6 +174,7 @@ final class InputController: NSObject, ObservableObject {
             sleeping = true
             hub.test(nil)
         case .wake:
+            refreshLogin()
             sleeping = false
             startupFailed = false
             reloadHardware()
@@ -264,7 +262,7 @@ final class InputController: NSObject, ObservableObject {
         if switching { return "等待旧工具退出…" }
         if active { return preset.enabled ? "更改会即时生效。关闭窗口后仍在后台运行。" : "已为此鼠标保留系统原有行为。" }
         switch policy.state {
-        case .permissionRequired: return "允许辅助功能后将自动启用增强。"
+        case .permissionRequired: return "在「\(PermissionHelper.Permission.accessibility.name)」中授权后将自动启用增强。"
         case .conflict: return "另一款滚动工具正在运行，切换时将退出它。"
         case .waitingForDevice: return "连接鼠标后自动启用。"
         case .paused: return "已暂停所有鼠标的增强，仍可测试和编辑按键。"
@@ -276,7 +274,7 @@ final class InputController: NSObject, ObservableObject {
         if active { return "暂停鼠标增强" }
         if !requested { return "启用鼠标增强" }
         if device == nil { return "等待连接鼠标" }
-        if !authorized { return "打开辅助功能设置" }
+        if !authorized { return "打开授权引导…" }
         if startupFailed { return "重试" }
         return otherActive ? "退出旧工具并启用" : "启用鼠标增强"
     }
@@ -290,10 +288,7 @@ final class InputController: NSObject, ObservableObject {
     }
     func openAccessibility() {
         guard !authorized else { return }
-        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
-        }
+        PermissionHelper.shared.show(.accessibility)
     }
     func performAction() {
         guard runningSession, !switching else { return }
@@ -345,7 +340,7 @@ final class InputController: NSObject, ObservableObject {
         oldApp = nil
         guard engine.start() else {
             startupFailed = true
-            message = "增强未能启动，请检查辅助功能权限。"
+            message = "增强未能启动，请检查系统权限。"
             if let prior, !PreferenceBridge.running {
                 let c = NSWorkspace.OpenConfiguration()
                 c.activates = false
@@ -363,26 +358,54 @@ final class InputController: NSObject, ObservableObject {
             confirm.addButton(withTitle: "保持现状")
             if confirm.runModal() == .alertFirstButtonReturn {
                 setLogin(true)
-                if login && !LoginServiceKit.removeLoginItems(at: prior.path) { message = "请在系统登录项里关闭旧工具。" }
+                if login.enabled && !LoginServiceKit.removeLoginItems(at: prior.path) { message = "请在系统登录项里关闭旧工具。" }
             }
         }
     }
-    func setLogin(_ enable: Bool) {
-        do {
-            if enable {
-                if SMAppService.mainApp.status != .enabled { try SMAppService.mainApp.register() }
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            login = SMAppService.mainApp.status == .enabled
-            if enable && !login {
-                message = "请在系统设置的登录项中允许启动。"
-                SMAppService.openSystemSettingsLoginItems()
-            } else {
-                message = ""
-            }
-        } catch { message = "未能更改登录项，请检查系统设置。" }
+    // Never replace the installed login item with a temporary test build.
+    private var loginState: LoginPolicy.State {
+        let installed = URL(fileURLWithPath: "/Applications/Kumo.app", isDirectory: true)
+        if Bundle.main.bundleURL.resolvingSymlinksInPath().path != installed.resolvingSymlinksInPath().path,
+            let id = Bundle.main.bundleIdentifier, Bundle(url: installed)?.bundleIdentifier == id
+        {
+            return .otherCopy
+        }
+        switch SMAppService.mainApp.status {
+        case .enabled: return .enabled
+        case .notRegistered: return .off
+        case .requiresApproval: return .approval
+        case .notFound: return .missing
+        @unknown default: return .unavailable
+        }
     }
+
+    func refreshLogin() {
+        guard runningSession else { return }
+        let state = loginState
+        if state != login.state { login = LoginPolicy(state) }
+    }
+
+    func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
+
+    func setLogin(_ enable: Bool) {
+        guard runningSession else { return }
+        refreshLogin()
+        do {
+            switch login.action(enable: enable) {
+            case .none: return
+            case .openSettings: openLoginSettings(); return
+            case .register: try SMAppService.mainApp.register()
+            case .unregister: try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            // A duplicate registration may already be enabled. Only the
+            // system readback below can confirm that it is safe to migrate.
+            NSLog("Kumo login item: %@", error.localizedDescription)
+        }
+        login = LoginPolicy(loginState, requested: enable)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.refreshLogin() }
+    }
+
     func hideItem(_ hidden: Bool) {
         hiddenIcon = hidden
         prefs.set(hidden, forKey: hideKey)

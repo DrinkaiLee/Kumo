@@ -14,17 +14,6 @@ package final class ButtonProbe {
         IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted
     }
 
-    /// This is called only by the user's explicit permission button.
-    package static func requestInputMonitoring() {
-        guard !inputMonitoringGranted else { return }
-        _ = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
-        if !inputMonitoringGranted,
-            let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
-        {
-            NSWorkspace.shared.open(pane)
-        }
-    }
-
     private struct Selection {
         let vendor, product: Int
         let registry: String?

@@ -49,7 +49,7 @@ struct AtlasBindingsRecorder: NSViewRepresentable {
             }
             guard let window = sender.window else { return }
             guard AXIsProcessTrusted() else {
-                owner.onProblem("录制需要辅助功能权限。也可以从菜单手动选择。")
+                owner.onProblem("录制需要「\(PermissionHelper.Permission.accessibility.name)」权限。也可以从菜单手动选择。")
                 return
             }
             Self.active?.cancel()
@@ -67,7 +67,7 @@ struct AtlasBindingsRecorder: NSViewRepresentable {
             recorder.startRecording(from: sender, mode: owner.mode)
             if !recorder.isRecording {
                 cancel()
-                owner.onProblem("无法开始录制，请检查辅助功能权限。")
+                owner.onProblem("无法开始录制，请检查「\(PermissionHelper.Permission.accessibility.name)」权限。")
             }
         }
         @objc private func leave(_ notification: Notification) { cancel() }

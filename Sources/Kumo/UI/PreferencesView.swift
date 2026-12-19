@@ -2,6 +2,17 @@ import AtlasHardware
 import SwiftUI
 
 extension SidePanel {
+    private var loginHint: String? {
+        switch input.login.state {
+        case .otherCopy: return "当前为测试副本。请打开「应用程序」中的 Kumo 设置登录启动。"
+        case .approval: return "需要在系统登录项里允许 Kumo 启动。"
+        case .unavailable: return "暂时无法读取状态，请在系统登录项中核对 Kumo。"
+        case .missing: return "系统找不到当前副本。如果「登录时打开」里有旧的 Kumo，请只移除旧条目，回到这里重新开启。"
+        case .enabled: return input.login.failed ? "关闭未生效，请在系统登录项中核对 Kumo。" : nil
+        case .off: return input.login.failed ? "开启未生效。请检查「登录时打开」，若有旧的 Kumo，请移除旧条目后重试。" : nil
+        }
+    }
+
     @ViewBuilder var preferences: some View {
         if let device = s.device, s.preview == nil {
             VStack(alignment: .leading, spacing: 6) {
@@ -44,7 +55,17 @@ extension SidePanel {
         if !s.library.failedFiles.isEmpty { note("未能加载 " + s.library.failedFiles.joined(separator: "、")) }
         rule
         title("通用")
-        option("登录时启动", Binding(get: { input.login }, set: { input.setLogin($0) }))
+        option("登录时启动", Binding(get: { input.login.enabled }, set: { input.setLogin($0) }))
+            .disabled(input.login.state == .otherCopy || input.login.state == .unavailable)
+            .onAppear { input.refreshLogin() }
+        if let hint = loginHint {
+            VStack(alignment: .leading, spacing: 7) {
+                note(hint)
+                if input.login.state != .otherCopy {
+                    Button("打开登录项…") { input.openLoginSettings() }.controlSize(.small)
+                }
+            }
+        }
         option("主窗口打开时隐藏菜单栏图标", Binding(get: { input.hiddenIcon }, set: { input.hideItem($0) }))
         HStack {
             Text("滚动监视器").font(.system(size: 13.5, weight: .medium))
@@ -54,20 +75,20 @@ extension SidePanel {
         if !input.active { note("启用增强后可以查看实时滚动曲线。") }
         rule
         HStack {
-            title("辅助功能")
+            title(PermissionHelper.Permission.accessibility.name)
             Spacer()
             if input.authorized {
                 Text("已授权").font(.system(size: 12)).foregroundColor(.mintWire)
             } else {
-                Button("打开辅助功能设置") { input.openAccessibility() }
+                Button("去授权…") { input.openAccessibility() }
             }
         }
-        if !input.authorized { note("在系统设置中允许 Kumo 后，按键和滚动增强才能生效。未授权也可编辑配置、在画布内测试按键。") }
+        if !input.authorized { note("授权后才能使用全局按键和滚动增强。未授权时仍可编辑配置、在画布内测试按键。") }
         HStack {
             title("输入监控")
             Spacer()
             if !input.inputMonitoring {
-                Button("允许输入监控") { s.allowDirectInput() }
+                Button("去授权…") { s.allowDirectInput() }
             } else {
                 Text(input.monitoringFallback ? "多鼠标识别已开启" : "已授权").font(.system(size: 12)).foregroundColor(.mintWire)
             }

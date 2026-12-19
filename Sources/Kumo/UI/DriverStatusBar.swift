@@ -33,7 +33,7 @@ struct DriverStatusBar: View {
         if !input.requested { return "所有鼠标已暂停，仍可编辑和测试。" }
         if input.device == nil { return "连接鼠标后自动启用。" }
         switch next {
-        case .grant: return "允许辅助功能后自动启用。"
+        case .grant: return "授权后自动启用。"
         case .switchTool: return "其他滚动工具正在运行。"
         case .retry: return "增强未能启动，请重试。"
         case .resumeDevice: return "当前鼠标的配置已暂停。"
@@ -71,7 +71,7 @@ struct DriverStatusBar: View {
                         .background(Color.mintWire.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).fixedSize()
-                    .help(action == .grant ? "前往系统设置，允许 Kumo 使用辅助功能" : input.hint)
+                    .help(action == .grant ? "前往系统设置中的「\(PermissionHelper.Permission.accessibility.name)」" : input.hint)
             }
             Toggle("鼠标增强", isOn: Binding(get: { input.requested }, set: { input.setRequested($0) }))
                 .toggleStyle(.switch).labelsHidden().controlSize(.small)

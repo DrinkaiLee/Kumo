@@ -166,7 +166,7 @@ final class AtlasState: ObservableObject {
     var gaming: Bool { definition != nil }
     var canTest: Bool { device != nil && preview == nil }
     var canRequestInput: Bool { !ButtonProbe.inputMonitoringGranted }
-    func allowDirectInput() { ButtonProbe.requestInputMonitoring() }
+    func allowDirectInput() { PermissionHelper.shared.show(.inputMonitoring) }
     var focus: Set<String> {
         if testing { return Set(pressed.map { control($0)?.target ?? $0 }) }
         return Set([hover ?? selected].compactMap { $0 }.map { control($0)?.target ?? $0 })

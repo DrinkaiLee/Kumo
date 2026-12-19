@@ -3,6 +3,16 @@
 set -euo pipefail
 cd -- "${0:A:h}"
 
+# Only an unset identity selects ad hoc signing. Never silently downgrade.
+sign_identity=-
+if (( ${+KUMO_SIGN_IDENTITY} )); then
+    sign_identity="$KUMO_SIGN_IDENTITY"
+    if [[ -z "${sign_identity//[[:space:]]/}" || "$sign_identity" == "-" ]]; then
+        print -u2 "请指定有效的 KUMO_SIGN_IDENTITY，或取消设置该变量以使用临时签名。"
+        exit 1
+    fi
+fi
+
 target="$PWD/Kumo.app"
 plist="$PWD/Design/Info.plist"
 bundle_id="$(/usr/bin/plutil -extract CFBundleIdentifier raw "$plist")"
@@ -28,8 +38,15 @@ fi
 /bin/cp -R Sources/Kumo/Mice Design/Licenses Design/zh-Hans.lproj "$app/Contents/Resources/"
 /usr/bin/swift Design/Icon.swift "$stage/Kumo.iconset"
 /usr/bin/iconutil -c icns -o "$app/Contents/Resources/Kumo.icns" "$stage/Kumo.iconset"
-/usr/bin/codesign --sign - --timestamp=none "$app"
+/usr/bin/codesign --sign "$sign_identity" --timestamp=none "$app"
 /usr/bin/codesign --verify --strict "$app"
+
+# Keep the existing bundle and its file identity for identical rebuilds.
+if [[ -x "$target/Contents/MacOS/Kumo" ]] && /usr/bin/diff -qr "$app" "$target" >/dev/null &&
+    /usr/bin/codesign --verify --strict "$target"; then
+    print "构建内容未变，保留 $target"
+    exit 0
+fi
 
 # Stage everything first. An unsuccessful build leaves the previous app intact.
 /usr/bin/swift - "$app" "$target" <<'SWIFT'
