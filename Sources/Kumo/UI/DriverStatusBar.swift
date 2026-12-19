@@ -1,0 +1,83 @@
+import SwiftUI
+
+/// The switch is the user's global preference. The separate status reports
+/// whether the driver can currently run and which action, if any, is needed.
+struct DriverStatusBar: View {
+    @ObservedObject var input: InputController
+    let testing: Bool
+
+    private enum NextStep: String {
+        case grant = "去授权"
+        case switchTool = "退出旧工具并启用"
+        case retry = "重试"
+        case resumeDevice = "启用此鼠标"
+    }
+
+    private var next: NextStep? {
+        guard input.requested, !input.switching, input.device != nil else { return nil }
+        if !input.authorized { return .grant }
+        if input.otherActive { return .switchTool }
+        if input.startupFailed { return .retry }
+        if input.active && !input.preset.enabled && !testing { return .resumeDevice }
+        return nil
+    }
+    private var status: String { input.statusText }
+    private var tone: Color {
+        if next == .resumeDevice { return .sub }
+        if next != nil || input.switching { return Color(0xFFCA80) }
+        return input.active ? .mintWire : .sub
+    }
+    private var detail: String {
+        if !input.message.isEmpty { return input.message }
+        if input.switching { return "正在等待旧工具退出…" }
+        if !input.requested { return "所有鼠标已暂停，仍可编辑和测试。" }
+        if input.device == nil { return "连接鼠标后自动启用。" }
+        switch next {
+        case .grant: return "允许辅助功能后自动启用。"
+        case .switchTool: return "其他滚动工具正在运行。"
+        case .retry: return "增强未能启动，请重试。"
+        case .resumeDevice: return "当前鼠标的配置已暂停。"
+        case nil: break
+        }
+        if testing { return "结束测试后恢复按键和滚动设置。" }
+        if input.active { return "配置即时生效，关闭窗口后仍运行。" }
+        return input.hint
+    }
+    private func perform(_ action: NextStep) {
+        guard next == action else { return }
+        switch action {
+        case .grant: input.openAccessibility()
+        case .switchTool, .retry: input.performAction()
+        case .resumeDevice: input.change { $0.enabled = true }
+        }
+    }
+    var body: some View {
+        HStack(spacing: 9) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text("鼠标增强").font(.system(size: 13.5, weight: .semibold))
+                    Circle().fill(tone).frame(width: 6, height: 6).padding(.leading, 2)
+                    Text(status).font(.system(size: 12, weight: .medium)).foregroundColor(tone)
+                }.lineLimit(1)
+                Text(detail).font(.system(size: 11.5)).foregroundColor(.sub)
+                    .fixedSize(horizontal: false, vertical: true).help(input.hint)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            if let action = next {
+                Button {
+                    perform(action)
+                } label: {
+                    Text(action.rawValue).font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.mintWire).padding(.horizontal, 8).frame(height: 26)
+                        .background(Color.mintWire.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).fixedSize()
+                    .help(action == .grant ? "前往系统设置，允许 Kumo 使用辅助功能" : input.hint)
+            }
+            Toggle("鼠标增强", isOn: Binding(get: { input.requested }, set: { input.setRequested($0) }))
+                .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                .tint(.mintWire).disabled(input.switching).help("控制所有鼠标的按键与滚动增强")
+                .accessibilityValue(status)
+        }.padding(.horizontal, 18).padding(.vertical, 9)
+            .background(Color.panel)
+    }
+}

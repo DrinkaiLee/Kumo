@@ -1,0 +1,46 @@
+#!/bin/zsh
+# Build a standalone app without installing it or launching a new process.
+set -euo pipefail
+cd -- "${0:A:h}"
+
+target="$PWD/Kumo.app"
+plist="$PWD/Design/Info.plist"
+bundle_id="$(/usr/bin/plutil -extract CFBundleIdentifier raw "$plist")"
+if [[ -L "$target" || ( -e "$target" && "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist" 2>/dev/null || true)" != "$bundle_id" ) ]]; then
+    print -u2 "无法替换 $target。请先移走重名的文件或符号链接。"
+    exit 1
+fi
+
+/usr/bin/swift build -c release
+stage="$(/usr/bin/mktemp -d "$PWD/.build/package.XXXXXXXX")"
+trap '/bin/rm -rf -- "$stage"' EXIT
+app="$stage/Kumo.app"
+/bin/mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+/usr/bin/install -m 755 .build/release/Kumo "$app/Contents/MacOS/Kumo"
+# Swift's linker records the absolute source & object paths in the debug map.
+# Strip the staged binary only, before signing the complete application.
+binary="$app/Contents/MacOS/Kumo"
+if /usr/bin/codesign -d "$binary" 2>/dev/null; then
+    /usr/bin/codesign --remove-signature "$binary"
+fi
+/usr/bin/strip -S "$binary"
+/usr/bin/install -m 644 "$plist" "$app/Contents/Info.plist"
+/bin/cp -R Sources/Kumo/Mice Design/Licenses Design/zh-Hans.lproj "$app/Contents/Resources/"
+/usr/bin/swift Design/Icon.swift "$stage/Kumo.iconset"
+/usr/bin/iconutil -c icns -o "$app/Contents/Resources/Kumo.icns" "$stage/Kumo.iconset"
+/usr/bin/codesign --sign - --timestamp=none "$app"
+/usr/bin/codesign --verify --strict "$app"
+
+# Stage everything first. An unsuccessful build leaves the previous app intact.
+/usr/bin/swift - "$app" "$target" <<'SWIFT'
+import Foundation
+let source = URL(fileURLWithPath: CommandLine.arguments[1])
+let destination = URL(fileURLWithPath: CommandLine.arguments[2])
+let manager = FileManager.default
+if manager.fileExists(atPath: destination.path) {
+    _ = try manager.replaceItemAt(destination, withItemAt: source)
+} else {
+    try manager.moveItem(at: source, to: destination)
+}
+SWIFT
+print "已生成 $target"

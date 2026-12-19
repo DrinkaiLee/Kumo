@@ -1,0 +1,4 @@
+interface:
+  display_name: "Kumo 鼠标机型制作"
+  short_description: "为 Kumo 制作可导入的三维鼠标外形、按键布局与设备匹配配置"
+  default_prompt: "请使用 $kumo-add-mouse 为这款鼠标创建带三维线框和按键映射的 .kumo.json 机型配置，并验证五个视角。"

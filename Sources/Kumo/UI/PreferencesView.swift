@@ -1,0 +1,85 @@
+import AtlasHardware
+import SwiftUI
+
+extension SidePanel {
+    @ViewBuilder var preferences: some View {
+        if let device = s.device, s.preview == nil {
+            VStack(alignment: .leading, spacing: 6) {
+                title(device.name)
+                Text(s.details).font(.system(size: 12, design: .monospaced)).foregroundColor(.mintWire)
+            }
+            option("启用此鼠标的配置", input.value(\.enabled))
+            note(input.preset.enabled ? "跟随顶部的鼠标增强开关。关闭此项只暂停当前鼠标。" : "此鼠标使用系统默认行为，已保存的配置将保留。")
+            option("只增强列表内的应用", input.value(\.allowlist))
+            if input.preset.allowlist { note("在布局或滚动页点 + 添加应用。未列出的应用使用系统默认行为。") }
+            rule
+        }
+        HStack {
+            title("机型库")
+            Spacer()
+            Button("导入机型…") { s.importMouse() }.controlSize(.small)
+        }
+        ForEach(s.library.models) { model in
+            HStack(spacing: 8) {
+                Button(model.name) { s.showModel(model.id) }
+                    .font(.system(size: 12.5, weight: .medium)).lineLimit(1).buttonStyle(.plain)
+                    .help("预览 " + model.name)
+                Spacer()
+                Text(s.library.isBuiltin(model.id) ? "内置" : (model.matches.isEmpty ? "仅预览" : "已导入"))
+                    .font(.system(size: 11)).foregroundColor(.sub)
+                Menu {
+                    Button("预览机型") { s.showModel(model.id) }
+                    Button("导出机型…") { s.exportMouse(model.id) }
+                    if !s.library.isBuiltin(model.id) {
+                        Divider()
+                        Button("移除机型…", role: .destructive) { s.removeMouse(model.id) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").foregroundColor(.mintWire)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel(model.name + " 选项")
+            }
+        }
+        if !s.library.failedFiles.isEmpty { note("未能加载 " + s.library.failedFiles.joined(separator: "、")) }
+        rule
+        title("通用")
+        option("登录时启动", Binding(get: { input.login }, set: { input.setLogin($0) }))
+        option("隐藏菜单栏图标", Binding(get: { input.hiddenIcon }, set: { input.hideItem($0) }))
+        HStack {
+            Text("滚动监视器").font(.system(size: 13.5, weight: .medium))
+            Spacer()
+            Button("打开监视器") { input.showMonitor() }.disabled(!input.active)
+        }
+        if !input.active { note("启用增强后可以查看实时滚动曲线。") }
+        rule
+        HStack {
+            title("辅助功能")
+            Spacer()
+            if input.authorized {
+                Text("已授权").font(.system(size: 12)).foregroundColor(.mintWire)
+            } else {
+                Button("打开辅助功能设置") { input.openAccessibility() }
+            }
+        }
+        if !input.authorized { note("在系统设置中允许 Kumo 后，按键和滚动增强才能生效。未授权也可编辑配置、在画布内测试按键。") }
+        HStack {
+            title("输入监控")
+            Spacer()
+            if !input.inputMonitoring {
+                Button("允许输入监控") { s.allowDirectInput() }
+            } else {
+                Text(input.monitoringFallback ? "多鼠标识别已开启" : "已授权").font(.system(size: 12)).foregroundColor(.mintWire)
+            }
+        }
+        note(s.devices.count > 1 ? "同时连接多只鼠标时，建议开启。无法区分来源的输入会保留原行为。" : "可选权限，用于直接检测物理按键和辅助区分多只鼠标。")
+        if s.device != nil && s.preview == nil {
+            rule
+            HStack {
+                Button("重新导入配置") { input.reset(fromExisting: true) }
+                Spacer()
+                Button("恢复此鼠标默认值") { input.reset(fromExisting: false) }
+            }.controlSize(.small)
+        }
+    }
+}

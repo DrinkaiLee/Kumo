@@ -1,0 +1,21 @@
+Kumo includes adaptations of the input-processing components of Mos 4.4.1
+by Caldis and contributors, upstream https://github.com/Caldis/Mos (d482cf5).
+Licensed under Attribution-NonCommercial 4.0 International (CC BY-NC 4.0).
+https://creativecommons.org/licenses/by-nc/4.0/
+The authors have not endorsed this application.
+Changes include WPS and Lightroom event handling, device and application profile routing,
+a standalone preferences store, independent lifecycle, a new interface and monitors.
+The original UI, distribution and update services are not part of the input engine.
+See ScrollingEngine.txt and ThirdParty.txt for notices.
+
+Kumo v1.0
+Copyright (c) 2026 DrinkaiLee and contributors.
+Unless otherwise indicated, Kumo is licensed under CC BY-NC 4.0.
+Full terms are included in Kumo.txt and at
+https://creativecommons.org/licenses/by-nc/4.0/legalcode.en
+Third-party components retain their original notices and licenses.
+
+Additional changes for this release include live receiver status, importable
+3D models and controls, removal of the inherited receiver and control-name
+tables, and use of system trackpad discovery in place of the inherited
+virtual trackpad descriptor and handshake tables.
