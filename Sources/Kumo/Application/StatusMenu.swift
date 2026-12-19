@@ -67,8 +67,8 @@ private enum MenuMouse: CaseIterable {
     }
 }
 
-/// Main-thread owner of a single system status item. Only the visibility
-/// preference can hide it. Activity and permission changes update it in place.
+/// Main-thread owner of a single system status item. Visibility follows the
+/// main window and user preference. Other state changes update it in place.
 final class StatusMenu: NSObject {
     var onShow: (() -> Void)?
     var onSettings: (() -> Void)?

@@ -45,7 +45,7 @@ extension SidePanel {
         rule
         title("通用")
         option("登录时启动", Binding(get: { input.login }, set: { input.setLogin($0) }))
-        option("隐藏菜单栏图标", Binding(get: { input.hiddenIcon }, set: { input.hideItem($0) }))
+        option("主窗口打开时隐藏菜单栏图标", Binding(get: { input.hiddenIcon }, set: { input.hideItem($0) }))
         HStack {
             Text("滚动监视器").font(.system(size: 13.5, weight: .medium))
             Spacer()

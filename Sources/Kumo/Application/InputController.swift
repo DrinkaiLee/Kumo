@@ -44,6 +44,7 @@ final class InputController: NSObject, ObservableObject {
     private let hideKey = "MouseAtlas.hideItem"
     private let observer = SessionObserver()
     private let statusMenu = StatusMenu()
+    private var mainWindowClosed = false
     @Published private(set) var requested = true
     @Published private(set) var startupFailed = false
     private var deadline: Date?
@@ -387,6 +388,11 @@ final class InputController: NSObject, ObservableObject {
         prefs.set(hidden, forKey: hideKey)
         menuBar()
     }
+    func setMainWindowClosed(_ closed: Bool) {
+        guard mainWindowClosed != closed else { return }
+        mainWindowClosed = closed
+        menuBar()
+    }
     func showMonitor() {
         let controller = MonitorWindowController.shared
         controller.showWindow(nil)
@@ -396,7 +402,7 @@ final class InputController: NSObject, ObservableObject {
         guard runningSession else { return }
         statusMenu.requiresAuthorization = requested && !authorized && device != nil
         statusMenu.update(
-            visible: !hiddenIcon, enabled: active, title: "鼠标增强 · " + statusText,
+            visible: mainWindowClosed || !hiddenIcon, enabled: active, title: "鼠标增强 · " + statusText,
             detail: device?.name ?? "未连接鼠标", actionTitle: actionName,
             actionEnabled: !switching && (device != nil || !requested))
     }

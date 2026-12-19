@@ -44,9 +44,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         refreshModels()
     }
     private func showWindow() {
+        guard !terminating else { return }
+        // Restore the Dock and the main menu before bringing the window forward.
+        if NSApp.activationPolicy() != .regular {
+            NSApp.setActivationPolicy(.regular)
+        }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        state.input.setMainWindowClosed(false)
         state.setWindowVisible(!window.isMiniaturized)
         state.setForeground(NSApp.isActive)
     }
@@ -81,10 +87,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) { if !terminating { state.end() } }
     func windowWillClose(_ notification: Notification) {
-        guard !terminating, notification.object as? NSWindow === window else { return }
+        guard !terminating, options.output == nil, notification.object as? NSWindow === window else { return }
         state.setWindowVisible(false)
         state.stopTesting()
         state.input.closeEditor()
+        // Make the menu available before removing the Dock entry. Minimize,
+        // Hide and closing a secondary window do not enter this mode.
+        state.input.setMainWindowClosed(true)
+        NSApp.setActivationPolicy(.accessory)
     }
     @objc func settings() {
         showWindow()
