@@ -64,7 +64,7 @@ struct SidePanel: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 20).padding(.vertical, 17)
-                }.id(s.tab.rawValue + (s.device?.id ?? "") + (input.scope ?? ""))
+                }.enhancedWheelRegion().id(s.tab.rawValue + (s.device?.id ?? "") + (input.scope ?? ""))
             }
         }.background(Color.panel)
     }

@@ -11,6 +11,7 @@ func runChecks() {
     PreferenceBridge.selfCheck()
     PointerIdentity.selfCheck()
     checkInputSettings()
+    checkLocalScrolling()
     checkLayoutActions()
     LightspeedHub.selfCheck()
     LightspeedSession.selfCheck()

@@ -107,7 +107,7 @@ struct Inspector: View {
                                 .padding(.top, 18)
                         }
                     }
-                }
+                }.enhancedWheelRegion()
             }
             Rectangle().fill(Color.rule).frame(height: 1)
             VStack(alignment: .leading, spacing: 8) {

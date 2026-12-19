@@ -120,6 +120,8 @@ final class ModelViewport: NSView {
     override func magnify(with e: NSEvent) { if state?.testing == false { state?.zoom(1 + e.magnification) } }
     override func scrollWheel(with e: NSEvent) {
         guard let state, !state.testing, e.scrollingDeltaY != 0 else { return }
+        // A sheet can disappear before the last interpolated list frame arrives.
+        if e.cgEvent?.getIntegerValueField(.eventSourceUserData) == MosEventMarker.syntheticSmooth { return }
         let factor = ViewportZoom.factor(
             deltaY: e.scrollingDeltaY, invertedFromDevice: e.isDirectionInvertedFromDevice,
             precise: e.hasPreciseScrollingDeltas)

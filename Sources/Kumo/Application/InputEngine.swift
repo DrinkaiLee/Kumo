@@ -103,27 +103,30 @@ final class InputEngine {
         LogiCenter.shared.registry.deviceProfilesChanged()
         if let id = acquired, let prepared = mapped[id] { bind(prepared, to: front) }
     }
-    private func shouldProcess(_ event: CGEvent) -> Bool {
-        guard installed, !testing, Thread.isMainThread else { return false }
+    private func inputRoute(_ event: CGEvent) -> AtlasEventGate.Route {
+        guard installed, !testing, Thread.isMainThread else { return .native }
         let isWheel = event.type == .scrollWheel
         let isPointer =
             isWheel || event.type == .otherMouseDown || event.type == .otherMouseUp || event.type == .leftMouseDown
             || event.type == .leftMouseUp || event.type == .rightMouseDown || event.type == .rightMouseUp
         if isPointer {
-            guard let key = pointer.profileID(for: event) else { return false }
+            guard let key = pointer.profileID(for: event) else { return .native }
             use(key)
         }
-        guard let id = acquired, let current = mapped[id] else { return false }
+        guard let id = acquired, let current = mapped[id] else { return .native }
         var target = front
         let pid = pid_t(clamping: event.getIntegerValueField(.eventTargetUnixProcessID))
-        if pid == ProcessInfo.processInfo.processIdentifier { return false }
-        if isWheel, pid > 0, pid != front?.processIdentifier {
+        if pid == ProcessInfo.processInfo.processIdentifier {
+            guard isWheel else { return .native }
+            target = .current
+        } else if isWheel, pid > 0, pid != front?.processIdentifier {
             if lastTarget?.processIdentifier != pid || lastTarget?.isTerminated == true {
                 lastTarget = NSRunningApplication(processIdentifier: pid)
             }
             target = lastTarget
         }
-        return current.preset.permits(current.lookup(target), target)
+        return current.preset.inputRoute(current.lookup(target), target,
+            listWheel: isWheel && pid > 0 && ScrollRegion.contains(event))
     }
     /// Direct firmware buttons have no CGEvent. Match them by the receiver
     /// which produced the notification, never by the selected model preview.
@@ -175,7 +178,7 @@ final class InputEngine {
         pointer.setEnabled(true)
         front = NSWorkspace.shared.frontmostApplication
         use(selected, reset: true)
-        AtlasEventGate.accepts = { [weak self] event in self?.shouldProcess(event) ?? false }
+        AtlasEventGate.route = { [weak self] event in self?.inputRoute(event) ?? .native }
         AtlasEventGate.deviceForButton = { [weak self] event in
             guard let mouse = self?.pointer.device(for: event) else { return nil }
             return InputDevice(
@@ -236,7 +239,7 @@ final class InputEngine {
         withheld.removeAll()
         AtlasEventGate.baseButtons = nil
         AtlasEventGate.deviceForButton = nil
-        AtlasEventGate.accepts = nil
+        AtlasEventGate.route = nil
         AtlasEventGate.acceptsHardware = nil
         acquired = nil
     }

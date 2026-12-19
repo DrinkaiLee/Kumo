@@ -2,13 +2,13 @@
 
 macOS 鼠标工具。在三维线框上找到实体按键，直接改映射、查看 DPI，也能为不同应用分别设置滚轮手感。
 
-[下载 Kumo v1.0 · Apple 芯片](https://github.com/DrinkaiLee/Kumo/releases/download/v1.0/Kumo-v1.0-macOS-arm64.zip) · [观看演示（MP4）](https://github.com/DrinkaiLee/Kumo/releases/download/v1.0/Kumo-v1.0.mp4) · [机型格式](Skills/kumo-add-mouse/references/format.md) · [非商用许可](#许可与致谢)
+[下载 Kumo v1.0.1 · Apple 芯片](https://github.com/DrinkaiLee/Kumo/releases/download/v1.0.1/Kumo-v1.0.1-macOS-arm64.zip) · [观看演示（MP4）](https://github.com/DrinkaiLee/Kumo/releases/download/v1.0/Kumo-v1.0.mp4) · [机型格式](Skills/kumo-add-mouse/references/format.md) · [非商用许可](#许可与致谢)
 
 [![Kumo 操作演示。点击打开完整版](Previews/Kumo-preview.gif)](https://github.com/DrinkaiLee/Kumo/releases/tag/v1.0)
 
 ## 从这里开始
 
-1. 在装有 Apple 芯片的 Mac 上使用 macOS 13 或更高版本。解压发布包，将 **Kumo.app** 放到「应用程序」后打开。首发版采用本机临时签名，未经 Apple 公证。也可以[从源码构建](#构建与检查)。
+1. 在装有 Apple 芯片的 Mac 上使用 macOS 13 或更高版本。解压发布包，将 **Kumo.app** 放到「应用程序」后打开。发布包采用本机临时签名，未经 Apple 公证。也可以[从源码构建](#构建与检查)。
 2. 连接鼠标，在「布局」里点选线框或按键行。支持的接收器会自动显示 DPI。要核对实际输入，点「测试按键」，把指针放到画布上。
 3. 要启用全局映射和平滑滚动，请按应用提示在「隐私与安全」中授权。只看模型或查看支持的接收器读数无需启动按键测试。
 
@@ -95,6 +95,7 @@ macOS 鼠标工具。在三维线框上找到实体按键，直接改映射、�
 
 ## 滚动
 
+- 开启鼠标增强后，动作库、按键布局、滚动和设置列表会使用当前鼠标的滚动参数。列表内不会执行绑定给滚轮方向的快捷键。模型画布保留滚轮缩放，录制快捷键和测试按键期间保留原始输入。
 - 可分别调整横向与纵向的平滑及反向开关，拖动滑块或输入步长、速度、持续时间与停止阈值。支持模拟触控板及屏幕帧率校正。触控板模式优先使用本机内置触控板，无法找到兼容触控板时仍可正常滚动，但依赖触控板身份的 iPhone 镜像适配不生效。「试滚一格」在应用内估算位移。
 - 滚轮快捷键位于滚动页底部，默认按住 ⇧ 横向滚动、⌥ 加速、⌘ 暂停平滑。兼容处理随引擎自动生效。可保留 ⌃ 给文档缩放功能。
 - 启用增强后，可在「设置」或菜单栏打开「滚动监视器」。前台按键测试期间暂停执行自定义动作。

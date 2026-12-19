@@ -114,7 +114,8 @@ class ScrollCore: ScrollActionPort {
 
     /// 鼠标滚轮的翻转与平滑决策。返回 nil 表示原始事件已被平滑管线接管
     func handleScroll(_ event: CGEvent, route: ScrollRoute) -> Unmanaged<CGEvent>? {
-        guard AtlasEventGate.shouldProcess(event) else {
+        let inputRoute = AtlasEventGate.inputRoute(event)
+        guard inputRoute != .native else {
             cancelWPSZoom()
             ScrollPoster.shared.stop(.TrackingEnd)
             return Unmanaged.passUnretained(event)
@@ -126,7 +127,7 @@ class ScrollCore: ScrollActionPort {
         let scrollEvent = ScrollEvent(with: event)
         var hasVerticalDelta = scrollEvent.Y.valid && scrollEvent.Y.usableValue != 0.0
         var hasHorizontalDelta = scrollEvent.X.valid && scrollEvent.X.usableValue != 0.0
-        if hasVerticalDelta || hasHorizontalDelta {
+        if inputRoute == .enhanced, hasVerticalDelta || hasHorizontalDelta {
             // 只有真实滚动才会取消 tap replay, 同时触发丢失 mouseUp 的轻量兜底释放。
             InputProcessor.shared.markMosScrollActionSessionsUsedForScroll()
             InputProcessor.shared.releaseMosScrollMouseSessionsIfPhysicalButtonsAreUp()
@@ -160,7 +161,8 @@ class ScrollCore: ScrollActionPort {
         // The selected device and wheel target can both change while a key is down.
         // Resolve physical modifiers on the incoming wheel before WPS adapts its flags.
         updateWheelKeys(flags: event.flags)
-        if application != nil || !Options.shared.application.allowlist,
+        // Kumo's lists share the wheel filter, never wheel-to-action bindings.
+        if inputRoute == .enhanced, application != nil || !Options.shared.application.allowlist,
            AtlasWheelDirection.consume(scrollEvent, in: AtlasWheelDirection.effectiveGroup(for: application),
                                        scrollRoleHeld: dashScroll || toggleScroll || blockSmooth) {
             hasVerticalDelta = scrollEvent.Y.usableValue != 0

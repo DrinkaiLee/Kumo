@@ -6,13 +6,13 @@ enum AtlasPointerChecks {
     static func run() {
         let previousButtons = Options.shared.buttons
         let previousBase = AtlasEventGate.baseButtons
-        let previousGate = AtlasEventGate.accepts
+        let previousGate = AtlasEventGate.route
         let previousDevice = AtlasEventGate.deviceForButton
         let previousSuppression = AtlasEventGate.suppressOnboard
         defer {
             Options.shared.buttons = previousButtons
             AtlasEventGate.baseButtons = previousBase
-            AtlasEventGate.accepts = previousGate
+            AtlasEventGate.route = previousGate
             AtlasEventGate.deviceForButton = previousDevice
             AtlasEventGate.suppressOnboard = previousSuppression
         }
@@ -22,7 +22,7 @@ enum AtlasPointerChecks {
         Options.shared.buttons = buttons
         AtlasEventGate.baseButtons = buttons
         var admitted = true
-        AtlasEventGate.accepts = { _ in admitted }
+        AtlasEventGate.route = { _ in admitted ? .enhanced : .native }
         var output = [String]()
         let held = UUID()
         let processor = InputProcessor { action, phase, session, _ in

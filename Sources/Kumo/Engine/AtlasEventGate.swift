@@ -4,7 +4,8 @@ import Cocoa
 /// Kumo. Matching releases always flow back through the original
 /// session even if the target application or active device has since changed.
 enum AtlasEventGate {
-    static var accepts: ((CGEvent) -> Bool)?
+    enum Route { case native, scrollOnly, enhanced }
+    static var route: ((CGEvent) -> Route)?
     /// The host resolves registry identifiers, and may return nil for ambiguous devices.
     static var deviceForButton: ((CGEvent) -> InputDevice?)?
     /// The active device's unmodified group. Wheel target and front window can differ.
@@ -31,9 +32,13 @@ enum AtlasEventGate {
         return marker == MosEventMarker.syntheticCustom || marker == MosEventMarker.syntheticSmooth
     }
 
+    static func inputRoute(_ event: CGEvent) -> Route {
+        guard activeRecorder?.isRecording != true, !isSynthetic(event) else { return .native }
+        return route?(event) ?? .enhanced
+    }
+
     static func shouldProcess(_ event: CGEvent) -> Bool {
-        guard activeRecorder?.isRecording != true else { return false }
-        return accepts?(event) ?? true
+        inputRoute(event) == .enhanced
     }
 
     static func stopAuxiliaryCapture() {

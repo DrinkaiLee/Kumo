@@ -20,10 +20,17 @@ final class DevicePreset: Codable {
         rule(app?.bundleURL?.path) ?? rule(app?.executableURL?.path)
     }
     func permits(_ rule: Application?, _ app: NSRunningApplication?) -> Bool {
-        if allowlist && rule == nil { return false }
-        if let id = app?.bundleIdentifier, bypass.contains(id) { return false }
-        if let path = rule?.path, bypass.contains(path) { return false }
-        return enabled && app?.processIdentifier != ProcessInfo.processInfo.processIdentifier
+        inputRoute(rule, app, listWheel: false) == .enhanced
+    }
+
+    /// Button and hardware callers can never opt in to the list-only route.
+    func inputRoute(_ rule: Application?, _ app: NSRunningApplication?,
+                    listWheel: @autoclosure () -> Bool) -> AtlasEventGate.Route {
+        guard enabled, !allowlist || rule != nil else { return .native }
+        if let id = app?.bundleIdentifier, bypass.contains(id) { return .native }
+        if let path = rule?.path, bypass.contains(path) { return .native }
+        guard app?.processIdentifier == ProcessInfo.processInfo.processIdentifier else { return .enhanced }
+        return listWheel() ? .scrollOnly : .native
     }
     func effective(_ path: String?) -> OPTIONS_SCROLL_DEFAULT {
         guard let target = rule(path), !target.inherit else { return scroll }

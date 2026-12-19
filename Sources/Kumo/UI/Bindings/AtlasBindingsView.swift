@@ -279,7 +279,8 @@ private struct AtlasBindingsLibrary: View {
                             self.actionRow(row).id(row.id)
                         }
                     }.padding(.trailing, 6)
-                }.onAppear { jump(reader, rows) }
+                }.enhancedWheelRegion()
+                    .onAppear { jump(reader, rows) }
                     .onChange(of: edit.category) { _ in jump(reader, rows) }
                     .onChange(of: edit.query) { _ in
                         if let first = rows.first { reader.scrollTo(first.id, anchor: .top) }
