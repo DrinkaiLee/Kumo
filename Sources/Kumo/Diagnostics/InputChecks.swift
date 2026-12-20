@@ -35,14 +35,23 @@ private func checkProfileStorage(_ compact: DetectedMouse, _ large: DetectedMous
     let domain = "local.mouseatlas.check." + UUID().uuidString
     guard let store = UserDefaults(suiteName: domain) else { preconditionFailure("Unable to create test domain") }
     defer { store.removePersistentDomain(forName: domain) }
-    let shelf = ProfileShelf(defaults: store, importPrevious: false)
+    let path = "/Applications/AtlasFixture.app"
+    let external: [String: Any] = [
+        "speed": 1.75, "allowlist": true, "applications": try! JSONEncoder().encode([Application(path: path)]),
+    ]
+    let shelf = ProfileShelf(defaults: store, inherited: external)
     let first = shelf.get(compact)
     let second = shelf.get(large)
     precondition(first !== second && first.scroll !== second.scroll)
     precondition(first.bindings.map { $0.triggerEvent.code } == [3, 4])
     precondition(first.bindings.map { PreferenceBridge.action($0.systemShortcutName) } == ["back", "forward"])
 
-    let path = "/Applications/AtlasFixture.app"
+    for preset in [first, second] {
+        precondition(preset.rules.isEmpty && preset.bypass.isEmpty && !preset.allowlist)
+        precondition(preset.scroll.speed == 1.75 && preset.permits(nil, nil))
+    }
+    let manual = DevicePreset.imported(compact, external: external, legacy: nil)
+    precondition(manual.allowlist && manual.rule(path) != nil)
     let rule = Application(path: path)
     first.scroll.speed = 1.5
     second.scroll.speed = 4
@@ -72,8 +81,8 @@ private func checkProfileStorage(_ compact: DetectedMouse, _ large: DetectedMous
     shelf.save(second, device: large)
     precondition(!shelf.failure && shelf.get(replugged) === first)
 
-    // A new shelf must restore the same choices without consulting installed apps.
-    let reopened = ProfileShelf(defaults: store, importPrevious: false)
+    // A saved local rule takes precedence even when a different external list is available.
+    let reopened = ProfileShelf(defaults: store, inherited: external)
     let a = reopened.get(replugged, persist: false)
     let b = reopened.get(large, persist: false)
     precondition(!reopened.failure && a !== first && a.scroll.speed == 1.5 && a.effective(path).speed == 3)

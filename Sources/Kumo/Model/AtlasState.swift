@@ -93,8 +93,11 @@ final class AtlasState: ObservableObject {
     private var downAliases = [String: String]()
     private var calibrationKey: String { "MouseAtlas.labels." + (definition?.name ?? "HID") }
     private var aliases: [String: String] {
-        get { UserDefaults.standard.dictionary(forKey: calibrationKey) as? [String: String] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: calibrationKey) }
+        get {
+            guard interactive else { return [:] }
+            return UserDefaults.standard.dictionary(forKey: calibrationKey) as? [String: String] ?? [:]
+        }
+        set { if interactive { UserDefaults.standard.set(newValue, forKey: calibrationKey) } }
     }
     var hasAliases: Bool { !aliases.isEmpty }
     func mark(_ key: String) {

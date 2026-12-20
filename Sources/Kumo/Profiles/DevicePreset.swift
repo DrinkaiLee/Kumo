@@ -210,12 +210,13 @@ final class ProfileShelf {
     private let defaults: UserDefaults
     private var table = [String: DevicePreset]()
     private(set) var failure = false
-    private var inherited: [String: Any]?
+    private let inherited: [String: Any]?
     private var old: InputSettings?
-    init(defaults: UserDefaults = .standard, importPrevious: Bool = true) {
+    init(defaults: UserDefaults = .standard, inherited: [String: Any]? = PreferenceBridge.values()) {
         self.defaults = defaults
-        guard importPrevious else { return }
-        inherited = PreferenceBridge.values()
+        // The external app list and its allowlist switch belong together.
+        // Only an explicit import should copy them into a device profile.
+        self.inherited = inherited?.filter { $0.key != "applications" && $0.key != "allowlist" }
         if let data = defaults.data(forKey: "MouseAtlas.input.v1") {
             old = try? JSONDecoder().decode(InputSettings.self, from: data)
             old?.sanitize()

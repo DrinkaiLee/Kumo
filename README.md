@@ -2,7 +2,7 @@
 
 macOS 鼠标工具。在三维线框上找到实体按键，直接改映射、查看 DPI，也能为不同应用分别设置滚轮手感。
 
-[下载 Kumo v1.0.1 · Apple 芯片](https://github.com/DrinkaiLee/Kumo/releases/download/v1.0.1/Kumo-v1.0.1-macOS-arm64.zip) · [观看演示（MP4）](https://github.com/DrinkaiLee/Kumo/releases/download/v1.0/Kumo-v1.0.mp4) · [机型格式](Skills/kumo-add-mouse/references/format.md) · [非商用许可](#许可与致谢)
+[下载 Kumo v1.0.2 · Apple 芯片](https://github.com/DrinkaiLee/Kumo/releases/download/v1.0.2/Kumo-v1.0.2-macOS-arm64.zip) · [观看演示（MP4）](https://github.com/DrinkaiLee/Kumo/releases/download/v1.0/Kumo-v1.0.mp4) · [机型格式](Skills/kumo-add-mouse/references/format.md) · [非商用许可](#许可与致谢)
 
 [![Kumo 操作演示。点击打开完整版](Previews/Kumo-preview.gif)](https://github.com/DrinkaiLee/Kumo/releases/tag/v1.0)
 
@@ -74,7 +74,8 @@ macOS 鼠标工具。在三维线框上找到实体按键，直接改映射、�
 - 检测到接收器后查询实际配对的型号。读数来自当前接收器，DPI 与板载配置可以分别返回。这里只显示设备返回的状态，软件配置单独存储。点击刷新可以更新读数。
 - G502 X 和 G304 同时连接时，窗口顶部可以直接切换。配置按厂商、产品编号和设备名保存，同型号同接口的鼠标共用一份配置。拔插会重新识别，手动预览不会写入已连接鼠标的配置。
 - 系统增强根据事件的设备来源选择配置。窗口里选中的是正在编辑的设备。多鼠标时先匹配系统的发送者编号，已授权时可结合相应的硬件事件时间进行匹配。无法可靠归属的输入保留原行为。键盘触发的绑定跟随最近匹配的鼠标配置。
-- 每款鼠标首次识别会读取兼容的本地滚动设置、快捷键、应用规则与映射，并合并旧版本的调整。数据独立保存到本应用的偏好设置。之后运行无需旧程序。「重新导入配置」和「恢复此鼠标默认值」都会先确认，且只替换当前鼠标的软件配置。
+- 新鼠标从「所有应用」开始，沿用兼容的全局滚动设置、快捷键和按键映射。其他工具的应用规则和「只增强列表内的应用」开关不会自动复制。需要一起迁移时，在「设置」点「重新导入配置」。导入和恢复默认值都会先确认，只替换当前鼠标的软件配置。
+- 发布包中的鼠标资源只包含机型定义和通用模型。每台 Mac 上的个人按键、应用规则和排除列表单独保存在本机，更新不会清空这些配置。
 
 ## 直接编辑按键布局
 
@@ -151,6 +152,8 @@ app="./Kumo.app/Contents/MacOS/Kumo"
 `--check-receivers` 单独测试已连接设备的临时通知通道，立即关闭并比对前后快照。请先退出正在使用该通道的程序。此命令不会模拟按键，也不能替代逐键测试。
 
 `--snapshot` 可追加 `--device g304` 或 `--device g502` 指定实机，未连接时会报错。`--fixture` 只用于离线测试。`--wheel` 查看滚轮与开关，`--panel scroll` 和 `--panel settings` 选择面板。`--no-grid` 和 `--no-xray` 关闭默认显示的网格和透视。
+
+生成公开演示时可使用 `--snapshot` 配合 `--fixture g502` 或 `--fixture g304`。截图使用默认按键和滚动设置，不读取个人应用规则或本机测试标注。
 
 `--check` 支持仅安装命令行工具的环境。使用支持 Swift Testing 的工具链（本机 Swift 6.4）时，运行 `swift test --disable-xctest` 可单独验证设备识别、登录项状态、默认启动、手动暂停和多来源按键反馈。内置自检覆盖模型投影、拖动方向、配置读取、插值、按键、通知报文解析及分步缩放。配置测试使用随机临时偏好域，结束即清理。自检不安装全局监听，不发送真实输入。
 

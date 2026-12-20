@@ -69,7 +69,6 @@ struct LaunchOptions {
             if arguments.contains("--panel"), let tab = value("--panel") {
                 state.tab = tab == "scroll" ? .scroll : (tab == "settings" ? .preferences : .layout)
             }
-            if arguments.contains("--first-rule") { state.input.chooseScope(state.input.preset.rules.first?.path) }
             if let id = value("--key") { state.select(id, fromList: true) }
             if value("--fixture") != nil && arguments.contains("--sample-status") && state.supportsReceiverStatus {
                 state.sample(1600, 1)

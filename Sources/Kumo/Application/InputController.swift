@@ -38,7 +38,7 @@ final class InputController: NSObject, ObservableObject {
         }
         hub.configure(desired)
     }
-    private let shelf = ProfileShelf()
+    private lazy var shelf = ProfileShelf()
     private let prefs = UserDefaults.standard
     private let wanted = "MouseAtlas.enhanced.v2"
     private let hideKey = "MouseAtlas.hideItem"
@@ -85,7 +85,9 @@ final class InputController: NSObject, ObservableObject {
             closeEditor()
             scope = nil
             device = mouse
-            preset = mouse.map { shelf.get($0, persist: runningSession) } ?? DevicePreset()
+            // Screenshot fixtures use real model IDs. Never render the owner's
+            // stored bindings or app rules into a non-interactive preview.
+            preset = mouse.map { runningSession ? shelf.get($0) : DevicePreset.fresh(for: $0) } ?? DevicePreset()
         }
         guard runningSession else { return }
         connected = available

@@ -35,7 +35,12 @@ if /usr/bin/codesign -d "$binary" 2>/dev/null; then
 fi
 /usr/bin/strip -S "$binary"
 /usr/bin/install -m 644 "$plist" "$app/Contents/Info.plist"
-/bin/cp -R Sources/Kumo/Mice Design/Licenses Design/zh-Hans.lproj "$app/Contents/Resources/"
+# Only ship model definitions and the fallback mesh. Local preferences and
+# development files do not belong in the release, even if placed beside a model.
+mice="$app/Contents/Resources/Mice"
+/bin/mkdir -p "$mice"
+/usr/bin/install -m 644 Sources/Kumo/Mice/generic.mesh.json Sources/Kumo/Mice/*.kumo.json(.) "$mice/"
+/bin/cp -R Design/Licenses Design/zh-Hans.lproj "$app/Contents/Resources/"
 /usr/bin/swift Design/Icon.swift "$stage/Kumo.iconset"
 /usr/bin/iconutil -c icns -o "$app/Contents/Resources/Kumo.icns" "$stage/Kumo.iconset"
 /usr/bin/codesign --sign "$sign_identity" --timestamp=none "$app"
