@@ -5,7 +5,6 @@ import SwiftUI
 struct Inspector: View {
     @ObservedObject var s: AtlasState
     @ObservedObject var input: InputController
-    @StateObject private var mouse = HoverState()
     private final class Dialog: ObservableObject { @Published var showing = false }
     @StateObject private var reset = Dialog()
     private var editable: Bool { s.canTest && !s.testing && !input.bypass }
@@ -27,7 +26,7 @@ struct Inspector: View {
         HStack(spacing: 8) {
             if s.testing {
                 Text("已识别 \(identified) / \(detectable.count)")
-                    .font(.system(size: 14, weight: .semibold)).monospacedDigit().foregroundColor(.mintWire)
+                    .font(.system(size: 14, weight: .semibold)).monospacedDigit().foregroundColor(.wire)
                     .help("跨分组统计按键和滚轮方向，不计机械开关及位置未知的输入。")
                 Spacer(minLength: 1)
                 Button("清空记录") { s.clearTestResults() }
@@ -46,29 +45,23 @@ struct Inspector: View {
                     }.buttonStyle(.plain).help("仅重置当前范围的按键功能")
                 }
             }
-            Button {
-                if s.testing { s.stopTesting() } else if s.canTest { s.startTesting() } else { s.showModel(nil) }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(
-                        systemName: s.testing
-                            ? "stop.circle" : (s.canTest ? "cursorarrow.click.2" : "arrow.uturn.backward"))
-                    Text(s.testing ? "结束测试" : (s.canTest ? "测试按键" : "返回当前设备"))
-                }.font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    .foregroundColor(s.testing ? .mintWire : Color(0x0C2422))
-                    .padding(.horizontal, 10).frame(height: 27)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7).fill(
-                            s.testing ? Color.mintWire.opacity(0.13) : Color.mintWire.opacity(mouse.inside ? 0.83 : 1))
-                    )
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).fixedSize().onHover { mouse.inside = $0 }
+            if s.testing || s.canTest {
+                Button {
+                    if s.testing { s.stopTesting() } else { s.startTesting() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: s.testing ? "stop.circle" : "cursorarrow.click.2")
+                        Text(s.testing ? "结束测试" : "测试按键")
+                    }.font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                }.primaryAction().controlSize(.regular)
+                    .tint(s.testing ? .red : .accentColor).fixedSize()
+            }
         }.padding(.horizontal, 19).frame(height: 43)
     }
-    private func rowHeight(_ height: CGFloat, groups: [SectionGroup]) -> CGFloat {
+    private func rowHeight(_ height: CGFloat, groups: [SectionGroup], header: CGFloat) -> CGFloat {
         let count = min(9, max(6, groups.reduce(0) { $0 + $1.rows.count }))
-        let headers = CGFloat(groups.count * 23 + max(0, groups.count - 1) * 4)
-        return clamp((height - headers - 2) / CGFloat(count), 28, 45)
+        let headers = CGFloat(groups.count) * header
+        return clamp(floor((height - headers - 4) / CGFloat(count) * 2) / 2, 28, 49)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -80,39 +73,39 @@ struct Inspector: View {
                 HStack(spacing: 2) {
                     tab(false, s.isBuiltin ? "G 键" : "按键", s.count(extra: false))
                     tab(true, s.isBuiltin ? "滚轮与开关" : "滚轮与其他", s.count(extra: true))
-                }.padding(3).background(Color(0x0F1419), in: RoundedRectangle(cornerRadius: 9)).padding(.horizontal, 19)
+                }.padding(.horizontal, 18).padding(.vertical, 2)
             }
             GeometryReader { g in
                 let groups = s.groups
-                let rowHeight = self.rowHeight(g.size.height, groups: groups)
+                let header: CGFloat = g.size.height < 385 ? 25 : 30
+                let rowHeight = self.rowHeight(g.size.height, groups: groups, header: header)
                 ScrollView(.vertical, showsIndicators: true) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.name) { group in
-                            HStack {
-                                Text(group.name)
-                                Spacer()
-                                Text(s.testing ? "检测状态" : (s.showingPreview ? "默认功能" : "当前功能"))
-                            }.font(.system(size: 11.5, weight: .medium)).foregroundColor(.low)
-                                .padding(.horizontal, 24).frame(height: 21, alignment: .bottom).padding(.bottom, 2)
-                            ForEach(group.rows) { control in
-                                controlRow(control).frame(height: rowHeight)
-                            }
-                            if group.name != groups.last?.name {
-                                Rectangle().fill(Color.rule).frame(height: 1).padding(.horizontal, 21).padding(.top, 3)
-                            }
+                            Text(group.name).font(.system(size: 12, weight: .semibold)).foregroundColor(.sub)
+                                .padding(.leading, 9).frame(height: header, alignment: .leading)
+                            VStack(spacing: 0) {
+                                ForEach(group.rows) { control in
+                                    controlRow(control).frame(height: rowHeight)
+                                        .overlay(alignment: .bottom) {
+                                            if control.id != group.rows.last?.id {
+                                                Divider().padding(.leading, 54).padding(.trailing, 10)
+                                            }
+                                        }
+                                }
+                            }.preferenceGroup()
                         }
                         if s.isBuiltin && s.more {
                             Text("滚轮方向可分别设置。机械开关没有按键事件，功能由鼠标控制。")
                                 .font(.system(size: 12)).foregroundColor(.sub).lineSpacing(4).padding(.horizontal, 24)
                                 .padding(.top, 18)
                         }
-                    }
+                    }.padding(.horizontal, 15).padding(.bottom, 3)
                 }.enhancedWheelRegion()
             }
-            Rectangle().fill(Color.rule).frame(height: 1)
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 5) {
-                    Text(status).font(.system(size: 12)).foregroundColor(s.testing ? .mintWire : .sub)
+                    Text(status).font(.system(size: 12)).foregroundColor(s.testing ? .wire : .sub)
                         .lineSpacing(2).frame(maxWidth: .infinity, alignment: .leading).fixedSize(
                             horizontal: false, vertical: true)
                     if editable, let id = s.selected, let key = s.control(id), key.programmable {
@@ -120,21 +113,9 @@ struct Inspector: View {
                             edit(key)
                         } label: {
                             Label("自定义", systemImage: "pencil").font(.system(size: 12, weight: .medium))
-                                .foregroundColor(.mintWire)
+                                .foregroundColor(.wire)
                         }.buttonStyle(.plain)
                     }
-                }
-                if s.supportsReceiverStatus && (s.lastResolution != nil || s.lastProfile != nil) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "memorychip").foregroundColor(.mintWire)
-                        if let dpi = s.lastResolution { Text("\(String(dpi)) DPI") }
-                        if let slot = s.lastProfile { Text("板载配置 \(slot)") }
-                        Spacer()
-                        if s.testing && s.feedback != nil { Text("已变化").foregroundColor(.mintWire) }
-                    }.font(.system(size: 12, weight: .medium)).foregroundColor(.sub)
-                        .padding(.horizontal, 10).frame(height: 30)
-                        .background(Color.inset, in: RoundedRectangle(cornerRadius: 6))
-                        .help("显示设备实际返回的状态。DPI 变化可能来自按键、配置或其他软件。")
                 }
                 if s.testing && s.isBuiltin && (s.unknown != nil || s.hasAliases) {
                     Menu {
@@ -155,27 +136,26 @@ struct Inspector: View {
                             .foregroundColor(.sub).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Button("允许输入监控") { s.allowDirectInput() }
-                            .buttonStyle(.plain).foregroundColor(.mintWire).fixedSize()
+                            .buttonStyle(.plain).foregroundColor(.wire).fixedSize()
                     }.font(.system(size: 12))
                 }
             }.padding(.horizontal, 20).padding(.vertical, 11)
-        }.background(Color.panel)
-            .sheet(item: $input.editor) { selection in
-                AtlasKeyEditor(
-                    title: selection.control.label + "  " + selection.control.title,
-                    scope: input.scopeTitle, trigger: selection.trigger, existing: selection.saved,
-                    onSave: { input.commit($0, for: selection) }, onCancel: { input.closeEditor() }
-                )
-                .preferredColorScheme(.dark).tint(.mintWire)
-            }
-            .alert("重置当前按键布局？", isPresented: $reset.showing) {
-                Button("取消", role: .cancel) {}
-                Button("重置", role: .destructive) { input.restore(assigned) }
-            } message: {
-                Text("仅移除 \(s.heading) 在「\(input.scopeTitle)」中的 \(assigned.count) 项按键自定义。滚动参数、其他应用的独立设置和鼠标板载配置都将保留。")
-            }
-            .onChange(of: s.device?.id) { _ in reset.showing = false }
-            .onChange(of: input.scope) { _ in reset.showing = false }
+        }
+        .sheet(item: $input.editor) { selection in
+            AtlasKeyEditor(
+                title: selection.control.label + "  " + selection.control.title,
+                scope: input.scopeTitle, trigger: selection.trigger, existing: selection.saved,
+                onSave: { input.commit($0, for: selection) }, onCancel: { input.closeEditor() }
+            )
+        }
+        .alert("重置当前按键布局？", isPresented: $reset.showing) {
+            Button("取消", role: .cancel) {}
+            Button("重置", role: .destructive) { input.restore(assigned) }
+        } message: {
+            Text("仅移除 \(s.heading) 在「\(input.scopeTitle)」中的 \(assigned.count) 项按键自定义。滚动参数、其他应用的独立设置和鼠标板载配置都将保留。")
+        }
+        .onChange(of: s.device?.id) { _ in reset.showing = false }
+        .onChange(of: input.scope) { _ in reset.showing = false }
     }
     private var status: String {
         if s.scanning && s.device == nil && s.preview == nil { return "正在读取设备型号…" }
@@ -202,7 +182,7 @@ struct Inspector: View {
         if input.selectedRule?.buttons == nil && input.scope != nil { return "继承全局按键，保存后将为此应用单独设置。" }
         return "点按键名称定位，点右侧功能自定义。"
     }
-    private func tab(_ extra: Bool, _ label: String, _ count: String) -> some View {
+    private func tab(_ extra: Bool, _ label: String, _ count: Int) -> some View {
         let active = (extra == s.more)
         return Button {
             s.more = extra
@@ -211,18 +191,18 @@ struct Inspector: View {
             if !extra && s.orbit.pose == .bottom { s.setView(.iso) }
         } label: {
             HStack(spacing: 6) {
-                Text(label).font(.system(size: 12.5, weight: .medium))
-                Text(count).font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundColor(
-                    active ? .mintWire : .low)
-            }.frame(maxWidth: .infinity).frame(height: 26)
-                .foregroundColor(active ? .ink : .sub)
-                .background(active ? Color(0x29333C) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+                Text(label).font(.system(size: 13, weight: active ? .semibold : .medium))
+                Text(String(count)).font(.system(size: 11, weight: .medium)).monospacedDigit()
+                    .padding(.horizontal, 5).padding(.vertical, 1).background(Color.inset, in: Capsule())
+            }.frame(maxWidth: .infinity).frame(height: 31)
+                .foregroundColor(active ? .wire : .sub)
+                .overlay(alignment: .bottom) {
+                    Capsule().fill(active ? Color.wire : Color.rule).frame(height: active ? 2 : 0.5)
+                }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
     private func actionLabel(_ key: Control, _ text: String, _ custom: Bool) -> some View {
         let label = "自定义 \(key.label) \(key.title)，当前为\(text)"
-        let fill: Color = custom ? Color.mintWire.opacity(0.08) : Color.inset.opacity(0.75)
         return Button {
             self.edit(key)
         } label: {
@@ -230,9 +210,9 @@ struct Inspector: View {
                 Spacer(minLength: 0)
                 Text(text).font(.system(size: 12.4, weight: .medium)).lineLimit(1).truncationMode(.middle)
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.low)
-            }.padding(.horizontal, 8).frame(width: 125, height: 24)
-                .foregroundColor(custom ? Color.mintWire : Color.sub)
-                .background(fill, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
+            }.frame(width: 122, height: 28)
+                .foregroundColor(custom ? Color.wire : Color.sub)
+                .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel(label).help(label)
     }
     private func detection(_ key: Control, live: Bool) -> some View {
@@ -243,7 +223,7 @@ struct Inspector: View {
         return HStack(spacing: 6) {
             Image(systemName: symbol).font(.system(size: 11, weight: .medium))
             Text(label).font(.system(size: 12, weight: live ? .semibold : .medium))
-        }.foregroundColor((seen || live) && key.programmable ? .mintWire : .low)
+        }.foregroundColor((seen || live) && key.programmable ? .wire : .low)
             .accessibilityElement(children: .ignore).accessibilityLabel(key.title + "，" + label)
     }
     private func controlRow(_ c: Control) -> some View {
@@ -255,9 +235,10 @@ struct Inspector: View {
             } label: {
                 HStack(spacing: 10) {
                     Text(c.label).font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .foregroundColor(active ? Color(0x0C2422) : .mintWire)
+                        .foregroundColor(active ? Color.selectedInk : .wire)
                         .frame(width: 34, height: 22)
-                        .background(active ? Color.mintWire : Color(0x1B3034), in: RoundedRectangle(cornerRadius: 5))
+                        .background(
+                            active ? Color.wire : Color.wire.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
                     Text(c.title).font(.system(size: 13.2, weight: .medium)).lineLimit(1)
                     Spacer(minLength: 0)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
@@ -283,9 +264,9 @@ struct Inspector: View {
                 Text(board(c)).font(.system(size: 12)).foregroundColor(.sub)
                 if !c.programmable { Image(systemName: "lock").font(.system(size: 10)).foregroundColor(.low) }
             }
-        }.padding(.horizontal, 9).frame(maxHeight: .infinity)
-            .background(active ? Color.mintWire.opacity(0.085) : .clear, in: RoundedRectangle(cornerRadius: 7))
-            .padding(.horizontal, 12).onHover { inside in
+        }.padding(.horizontal, 10).frame(maxHeight: .infinity)
+            .background(active ? Color.wire.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 11))
+            .onHover { inside in
                 if !s.testing {
                     if inside { s.hover = c.id } else if s.hover == c.id { s.hover = nil }
                 }

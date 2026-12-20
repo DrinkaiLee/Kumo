@@ -14,7 +14,6 @@ final class MonitorWindowController: NSWindowController, NSWindowDelegate {
         )
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.appearance = NSAppearance(named: .vibrantDark)
         window.isMovableByWindowBackground = true
         if #available(macOS 11.0, *) {
             window.titlebarSeparatorStyle = .none
@@ -62,13 +61,13 @@ enum MonitorStyle {
         max(4, sectionCornerRadius - headerControlHeight / 2)
     }
 
-    static func styleSection(_ view: NSView, isLog: Bool = false) {
+    static func styleSection(_ view: NSVisualEffectView, isLog: Bool = false) {
+        view.material = isLog ? .contentBackground : .underPageBackground
+        view.blendingMode = .withinWindow
         view.wantsLayer = true
-        let background = isLog ? NSColor(calibratedWhite: 0, alpha: 0.4) : NSColor(calibratedWhite: 1, alpha: 0.05)
-        view.layer?.backgroundColor = background.cgColor
-        view.layer?.borderWidth = 1
-        view.layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.08).cgColor
         view.layer?.cornerRadius = sectionCornerRadius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
     }
 
     static func sectionHeader(_ title: String) -> NSTextField {
@@ -111,8 +110,8 @@ final class MonitorRoundButton: NSButton {
         let border: NSColor
         switch style {
         case .neutral:
-            fill = NSColor.white.withAlphaComponent(0.06)
-            border = NSColor.white.withAlphaComponent(0.18)
+            fill = NSColor.systemGray.withAlphaComponent(0.12)
+            border = NSColor.systemGray.withAlphaComponent(0.22)
         case .tinted:
             let color = NSColor(calibratedRed: 0.4, green: 0.6, blue: 1, alpha: 1)
             fill = color.withAlphaComponent(0.15)

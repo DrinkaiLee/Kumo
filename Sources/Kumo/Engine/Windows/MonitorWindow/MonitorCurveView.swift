@@ -41,8 +41,8 @@ final class MonitorCurveView: NSView {
         return formatter
     }()
 
-    static let verticalColor = NSColor(red: 96.0 / 255.0, green: 198.0 / 255.0, blue: 85.0 / 255.0, alpha: 1)
-    static let horizontalColor = NSColor(red: 246.0 / 255.0, green: 191.0 / 255.0, blue: 79.0 / 255.0, alpha: 1)
+    static let verticalColor = NSColor.systemBlue
+    static let horizontalColor = NSColor.systemOrange
 
     override var isFlipped: Bool { true }
     var hasSamples: Bool { !samples.isEmpty }
@@ -319,7 +319,7 @@ final class MonitorCurveView: NSView {
 }
 
 /// The legend and range share one row above the plot.
-final class MonitorTimelineView: NSView {
+final class MonitorTimelineView: NSVisualEffectView {
     let curve = MonitorCurveView()
     private(set) var duration: CFTimeInterval = 5
     var didChange: (() -> Void)?

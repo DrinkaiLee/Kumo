@@ -19,15 +19,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(rgb: 0x101419)
+        window.backgroundColor = .windowBackgroundColor
+        // Override just this offscreen window when checking both appearances.
+        if options.output != nil {
+            switch options.value("--appearance") {
+            case "light": window.appearance = NSAppearance(named: .aqua)
+            case "dark": window.appearance = NSAppearance(named: .darkAqua)
+            default: break
+            }
+        }
         window.toolbar = NSToolbar(identifier: "MouseAtlas.Title")
         window.toolbar?.showsBaselineSeparator = false
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.minSize = NSSize(width: 990, height: 674)
-        window.contentView = NSHostingView(rootView: AtlasWindow(s: state))
+        let host = NSHostingView(rootView: AtlasWindow(s: state)
+            .environment(\.staticRendering, options.output != nil))
+        // The content already includes the transparent titlebar.
+        host.sizingOptions = []
+        window.contentView = host
         window.acceptsMouseMovedEvents = true
         window.center()
         if options.output != nil {

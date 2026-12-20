@@ -32,8 +32,8 @@ struct ApplicationScope: View {
                     Label(input.scopeTitle, systemImage: input.scope == nil ? "square.grid.2x2" : "app").lineLimit(1)
                 }
                 .menuStyle(.borderlessButton).font(.system(size: 13, weight: .medium))
-                .frame(maxWidth: .infinity).padding(.horizontal, 10).frame(height: 30)
-                .background(Color.inset, in: RoundedRectangle(cornerRadius: 7))
+                .frame(maxWidth: .infinity).padding(.horizontal, 12).frame(height: 32)
+                .preferenceGroup(radius: 10)
                 Menu {
                     Button("选择应用或可执行文件…") { input.chooseApp() }
                     Divider()

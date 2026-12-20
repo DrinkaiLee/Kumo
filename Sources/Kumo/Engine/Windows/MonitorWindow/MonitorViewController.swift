@@ -21,11 +21,7 @@ final class MonitorViewController: NSViewController {
         let root = NSVisualEffectView()
         root.blendingMode = .behindWindow
         root.state = .active
-        if #available(macOS 10.14, *) {
-            root.material = .hudWindow
-        } else {
-            root.material = .dark
-        }
+        root.material = .sidebar
 
         view = root
         configureSplit()

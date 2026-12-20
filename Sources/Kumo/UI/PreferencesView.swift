@@ -13,89 +13,100 @@ extension SidePanel {
         }
     }
 
-    @ViewBuilder var preferences: some View {
-        if let device = s.device, s.preview == nil {
-            VStack(alignment: .leading, spacing: 6) {
-                title(device.name)
-                Text(s.details).font(.system(size: 12, design: .monospaced)).foregroundColor(.mintWire)
-            }
-            option("启用此鼠标的配置", input.value(\.enabled))
-            note(input.preset.enabled ? "跟随顶部的鼠标增强开关。关闭此项只暂停当前鼠标。" : "此鼠标使用系统默认行为，已保存的配置将保留。")
-            option("只增强列表内的应用", input.value(\.allowlist))
-            if input.preset.allowlist { note("在布局或滚动页点 + 添加应用。未列出的应用使用系统默认行为。") }
-            rule
-        }
+    @ViewBuilder var modelLibrary: some View {
         HStack {
             title("机型库")
             Spacer()
             Button("导入机型…") { s.importMouse() }.controlSize(.small)
         }
-        ForEach(s.library.models) { model in
-            HStack(spacing: 8) {
-                Button(model.name) { s.showModel(model.id) }
-                    .font(.system(size: 12.5, weight: .medium)).lineLimit(1).buttonStyle(.plain)
-                    .help("预览 " + model.name)
-                Spacer()
-                Text(s.library.isBuiltin(model.id) ? "内置" : (model.matches.isEmpty ? "仅预览" : "已导入"))
-                    .font(.system(size: 11)).foregroundColor(.sub)
-                Menu {
-                    Button("预览机型") { s.showModel(model.id) }
-                    Button("导出机型…") { s.exportMouse(model.id) }
-                    if !s.library.isBuiltin(model.id) {
-                        Divider()
-                        Button("移除机型…", role: .destructive) { s.removeMouse(model.id) }
+        PreferenceSection {
+            ForEach(s.library.models) { model in
+                HStack(spacing: 8) {
+                    Image(systemName: "computermouse").foregroundColor(.wire)
+                    Button(model.name) { s.showModel(model.id) }
+                        .font(.system(size: 12.5, weight: .medium)).lineLimit(1).buttonStyle(.plain)
+                        .help("预览 " + model.name)
+                    Spacer()
+                    Text(s.library.isBuiltin(model.id) ? "内置" : (model.matches.isEmpty ? "仅预览" : "已导入"))
+                        .font(.system(size: 11)).foregroundColor(.sub)
+                    Menu {
+                        Button("预览机型") { s.showModel(model.id) }
+                        Button("导出机型…") { s.exportMouse(model.id) }
+                        if !s.library.isBuiltin(model.id) {
+                            Divider()
+                            Button("移除机型…", role: .destructive) { s.removeMouse(model.id) }
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").foregroundColor(.wire)
                     }
-                } label: {
-                    Image(systemName: "ellipsis.circle").foregroundColor(.mintWire)
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel(model.name + " 选项")
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel(model.name + " 选项")
+            }
+            if !s.library.failedFiles.isEmpty { note("未能加载 " + s.library.failedFiles.joined(separator: "、")) }
+        }
+    }
+
+    @ViewBuilder var preferences: some View {
+        if let device = s.device, s.preview == nil {
+            title(device.name)
+            PreferenceSection {
+                option("启用此鼠标的配置", input.value(\.enabled))
+                note(input.preset.enabled ? "跟随顶部的鼠标增强开关。关闭此项只暂停当前鼠标。" : "此鼠标使用系统默认行为，已保存的配置将保留。")
+                Divider()
+                option("只增强列表内的应用", input.value(\.allowlist))
+                if input.preset.allowlist { note("在布局或滚动页点 + 添加应用。未列出的应用使用系统默认行为。") }
             }
         }
-        if !s.library.failedFiles.isEmpty { note("未能加载 " + s.library.failedFiles.joined(separator: "、")) }
-        rule
+        modelLibrary
         title("通用")
-        option("登录时启动", Binding(get: { input.login.enabled }, set: { input.setLogin($0) }))
-            .disabled(input.login.state == .otherCopy || input.login.state == .unavailable)
-            .onAppear { input.refreshLogin() }
-        if let hint = loginHint {
-            VStack(alignment: .leading, spacing: 7) {
-                note(hint)
-                if input.login.state != .otherCopy {
-                    Button("打开登录项…") { input.openLoginSettings() }.controlSize(.small)
+        PreferenceSection {
+            option("登录时启动", Binding(get: { input.login.enabled }, set: { input.setLogin($0) }))
+                .disabled(input.login.state == .otherCopy || input.login.state == .unavailable)
+                .onAppear { input.refreshLogin() }
+            if let hint = loginHint {
+                VStack(alignment: .leading, spacing: 7) {
+                    note(hint)
+                    if input.login.state != .otherCopy {
+                        Button("打开登录项…") { input.openLoginSettings() }.controlSize(.small)
+                    }
                 }
             }
-        }
-        option("主窗口打开时隐藏菜单栏图标", Binding(get: { input.hiddenIcon }, set: { input.hideItem($0) }))
-        HStack {
-            Text("滚动监视器").font(.system(size: 13.5, weight: .medium))
-            Spacer()
-            Button("打开监视器") { input.showMonitor() }.disabled(!input.active)
-        }
-        if !input.active { note("启用增强后可以查看实时滚动曲线。") }
-        rule
-        HStack {
-            title(PermissionHelper.Permission.accessibility.name)
-            Spacer()
-            if input.authorized {
-                Text("已授权").font(.system(size: 12)).foregroundColor(.mintWire)
-            } else {
-                Button("去授权…") { input.openAccessibility() }
+            Divider()
+            option("主窗口打开时隐藏菜单栏图标", Binding(get: { input.hiddenIcon }, set: { input.hideItem($0) }))
+            Divider()
+            HStack {
+                Text("滚动监视器").font(.system(size: 13.5, weight: .medium))
+                Spacer()
+                Button("打开监视器") { input.showMonitor() }.disabled(!input.active)
             }
+            if !input.active { note("启用增强后可以查看实时滚动曲线。") }
         }
-        if !input.authorized { note("授权后才能使用全局按键和滚动增强。未授权时仍可编辑配置、在画布内测试按键。") }
-        HStack {
-            title("输入监控")
-            Spacer()
-            if !input.inputMonitoring {
-                Button("去授权…") { s.allowDirectInput() }
-            } else {
-                Text(input.monitoringFallback ? "多鼠标识别已开启" : "已授权").font(.system(size: 12)).foregroundColor(.mintWire)
+        title("隐私与安全")
+        PreferenceSection {
+            HStack {
+                Text(PermissionHelper.Permission.accessibility.name).font(.system(size: 13.5, weight: .medium))
+                Spacer()
+                if input.authorized {
+                    Text("已授权").font(.system(size: 12)).foregroundColor(.wire)
+                } else {
+                    Button("去授权…") { input.openAccessibility() }
+                }
             }
+            if !input.authorized { note("授权后才能使用全局按键和滚动增强。未授权时仍可编辑配置、在画布内测试按键。") }
+            Divider()
+            HStack {
+                Text("输入监控").font(.system(size: 13.5, weight: .medium))
+                Spacer()
+                if !input.inputMonitoring {
+                    Button("去授权…") { s.allowDirectInput() }
+                } else {
+                    Text(input.monitoringFallback ? "多鼠标识别已开启" : "已授权").font(.system(size: 12)).foregroundColor(.wire)
+                }
+            }
+            note(s.devices.count > 1 ? "同时连接多只鼠标时，建议开启。无法区分来源的输入会保留原行为。" : "可选权限，用于直接检测物理按键和辅助区分多只鼠标。")
         }
-        note(s.devices.count > 1 ? "同时连接多只鼠标时，建议开启。无法区分来源的输入会保留原行为。" : "可选权限，用于直接检测物理按键和辅助区分多只鼠标。")
         if s.device != nil && s.preview == nil {
-            rule
             HStack {
                 Button("重新导入配置") { input.reset(fromExisting: true) }
                 Spacer()

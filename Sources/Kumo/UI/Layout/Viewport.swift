@@ -35,6 +35,10 @@ final class ModelViewport: NSView {
         tracking = area
         super.updateTrackingAreas()
     }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
     override func draw(_ dirtyRect: NSRect) {
         guard let s = state, bounds.width > 1, bounds.height > 1 else { return }
         let flags = [s.grid, s.labels, s.hidden]
@@ -48,7 +52,10 @@ final class ModelViewport: NSView {
             oldOrbit = s.orbit
         }
         guard let frame = cache else { return }
-        let draw = WireDrawing(frame: frame, keys: s.focus, labels: s.labels)
+        let draw = WireDrawing(
+            frame: frame, keys: s.focus, labels: s.labels,
+            isDark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua,
+            increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
         draw.drawShell()
         tags = draw.tags()
         draw.annotate(tags)

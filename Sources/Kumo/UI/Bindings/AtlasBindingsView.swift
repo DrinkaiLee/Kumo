@@ -38,7 +38,7 @@ struct AtlasKeyEditor: View {
             }
             Picker("执行动作", selection: $edit.page) {
                 ForEach(AtlasBindingsDraft.Page.allCases, id: \.self) { page in Text(page.rawValue).tag(page) }
-            }.pickerStyle(.segmented).labelsHidden().onChange(of: edit.page) { _ in edit.note = "" }
+            }.pickerStyle(.segmented).controlSize(.large).labelsHidden().onChange(of: edit.page) { _ in edit.note = "" }
             Group {
                 switch edit.page {
                 case .catalog: AtlasBindingsLibrary(edit: edit)
@@ -48,16 +48,16 @@ struct AtlasKeyEditor: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             controls
         }.padding(20).frame(width: 472, height: 528)
-            .foregroundColor(.ink).background(Color.panel).preferredColorScheme(.dark).tint(.mintWire)
+            .foregroundColor(.ink).background(.regularMaterial)
     }
 
     private func warning(_ message: String, symbol: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
             Text(message).fixedSize(horizontal: false, vertical: true)
-        }.font(.system(size: 12, weight: .medium)).foregroundColor(Color(0xFFCE83))
+        }.font(.system(size: 12, weight: .medium)).foregroundColor(Color.warningInk)
             .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(0xFFCE83).opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
+            .background(Color.warningInk.opacity(0.09), in: RoundedRectangle(cornerRadius: 7))
     }
 
     private var customAction: some View {
@@ -69,7 +69,7 @@ struct AtlasKeyEditor: View {
                 Text(key.map { AtlasBindingLabel.shortcut($0.type, $0.code, $0.modifiers) } ?? "—")
                     .font(.system(size: 25, weight: .medium, design: .rounded))
                     .frame(maxWidth: .infinity).frame(height: 85)
-                    .foregroundColor(.mintWire)
+                    .foregroundColor(.wire)
                     .background(Color.paper, in: RoundedRectangle(cornerRadius: 10))
             }
             Text("可从菜单手动选择，也可点「录制」后按下组合键。按 Esc 取消，10 秒后自动结束。")
@@ -100,7 +100,7 @@ struct AtlasKeyEditor: View {
                 }.labelsHidden().frame(width: 145)
             }
             HStack(spacing: 12) {
-                Image(systemName: edit.kind == .script ? "terminal" : "folder").foregroundColor(.mintWire)
+                Image(systemName: edit.kind == .script ? "terminal" : "folder").foregroundColor(.wire)
                 Text(edit.path.isEmpty ? "尚未选择" : edit.path).lineLimit(2).truncationMode(.middle)
                     .font(.system(size: 12)).foregroundColor(.sub).help(edit.path)
                 Spacer(minLength: 0)
@@ -127,22 +127,13 @@ struct AtlasKeyEditor: View {
         let canSave = issue == nil
         return HStack(spacing: 10) {
             Text(summary).font(.system(size: 12, weight: .medium)).lineLimit(2)
-                .foregroundColor(canSave && edit.note.isEmpty ? .mintWire : .sub)
+                .foregroundColor(canSave && edit.note.isEmpty ? .wire : .sub)
                 .frame(maxWidth: .infinity, alignment: .leading).help(summary)
-            Button(action: onCancel) {
-                Text("取消").font(.system(size: 13, weight: .medium))
-                    .frame(width: 68, height: 34).background(Color.inset, in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
-            Button {
+            Button("取消", action: onCancel).keyboardShortcut(.cancelAction)
+            Button("保存") {
                 if let value = edit.committedBinding() { onSave(value) }
-            } label: {
-                Text("保存").font(.system(size: 13, weight: .semibold))
-                    .frame(width: 78, height: 34).foregroundColor(canSave ? Color(0x0C2422) : .low)
-                    .background(canSave ? Color.mintWire : .inset, in: RoundedRectangle(cornerRadius: 8)).contentShape(
-                        Rectangle())
-            }.buttonStyle(.plain).keyboardShortcut("s", modifiers: .command).disabled(!canSave)
-        }.padding(.top, 13).overlay(alignment: .top) { Rectangle().fill(Color.rule).frame(height: 1) }
+            }.primaryAction().keyboardShortcut("s", modifiers: .command).disabled(!canSave)
+        }.controlSize(.large).padding(.top, 13).overlay(alignment: .top) { Divider() }
     }
 }
 
@@ -210,7 +201,7 @@ private struct AtlasBindingsKeyRow: View {
         }
         .menuStyle(.borderlessButton).tint(.ink).font(.system(size: 13, weight: .medium))
         .padding(.horizontal, 9).frame(maxWidth: .infinity).frame(height: 31)
-        .background(Color.inset, in: RoundedRectangle(cornerRadius: 7))
+        .background(Color.inset, in: Capsule())
     }
     private func modifier(_ index: Int) -> some View {
         let (symbol, code, mask) = AtlasBindingLabel.modifierKeys[index]
@@ -220,9 +211,9 @@ private struct AtlasBindingsKeyRow: View {
             edit.changeModifiers(mask)
         } label: {
             Text(symbol).font(.system(size: 15, weight: .medium))
-                .foregroundColor(selected ? .mintWire : .sub).frame(width: 28, height: 30)
+                .foregroundColor(selected ? .wire : .sub).frame(width: 28, height: 30)
                 .background(
-                    selected ? Color.mintWire.opacity(0.15) : Color.inset, in: RoundedRectangle(cornerRadius: 6)
+                    selected ? Color.wire.opacity(0.15) : Color.inset, in: RoundedRectangle(cornerRadius: 6)
                 )
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(target == nil)
@@ -254,7 +245,7 @@ private struct AtlasBindingsLibrary: View {
                         }.buttonStyle(.plain)
                     }
                 }.padding(.horizontal, 9).font(.system(size: 12.5)).frame(height: 30)
-                    .background(Color.paper, in: RoundedRectangle(cornerRadius: 7))
+                    .background(Color.inset, in: Capsule())
                 Menu {
                     Button("全部分类") { edit.category = "" }
                     Divider()
@@ -266,7 +257,7 @@ private struct AtlasBindingsLibrary: View {
                 }
                 .menuStyle(.borderlessButton).font(.system(size: 12.5)).tint(.ink)
                 .padding(.horizontal, 9).frame(width: 133, height: 30)
-                .background(Color.inset, in: RoundedRectangle(cornerRadius: 7))
+                .background(Color.inset, in: Capsule())
             }
             let rows = AtlasBindingChoice.options(for: edit.trigger, query: edit.query, category: edit.category)
             ScrollViewReader { reader in
@@ -303,15 +294,15 @@ private struct AtlasBindingsLibrary: View {
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: row.symbol).frame(width: 18)
-                    .font(.system(size: 12)).foregroundColor(active ? .mintWire : .sub)
+                    .font(.system(size: 12)).foregroundColor(active ? .wire : .sub)
                 Text(row.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 Spacer(minLength: 3)
                 Text(row.keys.isEmpty ? row.section : row.keys).font(.system(size: 12, weight: .medium))
-                    .foregroundColor(active ? .mintWire : .low)
+                    .foregroundColor(active ? .wire : .low)
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).opacity(active ? 1 : 0)
             }.padding(.horizontal, 9).frame(height: 32)
-                .foregroundColor(active ? .mintWire : .ink)
-                .background(active ? Color.mintWire.opacity(0.105) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                .foregroundColor(active ? .wire : .ink)
+                .background(active ? Color.wire.opacity(0.105) : .clear, in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).help(row.section + " · " + row.title)
     }

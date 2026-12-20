@@ -55,7 +55,7 @@ final class MonitorEventTable: NSViewController, NSTableViewDataSource, NSTableV
     required init?(coder: NSCoder) { fatalError("Use init(capture:)") }
 
     override func loadView() {
-        let root = NSView()
+        let root = NSVisualEffectView()
         MonitorStyle.styleSection(root, isLog: true)
         buttonCaptureNote.font = .systemFont(ofSize: 10)
         buttonCaptureNote.textColor = .secondaryLabelColor
@@ -389,7 +389,7 @@ final class MonitorInspector: NSViewController, NSTableViewDataSource, NSTableVi
 
     override func loadView() {
         let root = NSView()
-        let panel = NSView()
+        let panel = NSVisualEffectView()
         MonitorStyle.styleSection(panel)
         panel.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(panel)

@@ -36,16 +36,16 @@ extension SidePanel {
                     }), format: .number.precision(.fractionLength(pattern == "%.1f" ? 1 : 2))
             )
             .textFieldStyle(.plain).multilineTextAlignment(.center).help("输入数值，按回车确认")
-            .font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundColor(.mintWire)
+            .font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundColor(.wire)
             .frame(width: 53, height: 23).background(Color.inset, in: RoundedRectangle(cornerRadius: 5))
         }
     }
     @ViewBuilder var scroll: some View {
-        VStack(spacing: 13) {
+        PreferenceSection {
             axes("平滑滚动", input.wheel(\.smooth), input.wheel(\.smoothVertical), input.wheel(\.smoothHorizontal))
+            Divider()
             axes("反向滚动", input.wheel(\.reverse), input.wheel(\.reverseVertical), input.wheel(\.reverseHorizontal))
         }
-        rule
         HStack {
             title("滚动参数")
             Spacer()
@@ -58,22 +58,23 @@ extension SidePanel {
                     value.duration = def.duration
                     value.deadZone = def.deadZone
                 }
-            }.buttonStyle(.plain).font(.system(size: 12)).foregroundColor(.mintWire)
+            }.buttonStyle(.plain).font(.system(size: 12)).foregroundColor(.wire)
         }
-        VStack(spacing: 10) {
-            slider("步长", input.wheel(\.step), 1...200, 0.1, "%.1f")
-            slider("速度", input.wheel(\.speed), 0.1...10, 0.05, "%.2f")
-            slider("持续时间", input.wheel(\.duration), 0...5, 0.05, "%.2f")
-            slider("停止阈值", input.wheel(\.deadZone), 0.01...20, 0.01, "%.2f")
-        }.disabled(!input.scroll.smooth)
-        WheelPreview(settings: PreviewValues(input.scroll))
-        option("模拟触控板滚动", input.wheel(\.smoothSimTrackpad)).disabled(!input.scroll.smooth)
-        if input.scope == nil {
-            option("按屏幕帧率校正滚动", input.value(\.frameSync))
+        PreferenceSection {
+            VStack(spacing: 8) {
+                slider("步长", input.wheel(\.step), 1...200, 0.1, "%.1f")
+                slider("速度", input.wheel(\.speed), 0.1...10, 0.05, "%.2f")
+                slider("持续时间", input.wheel(\.duration), 0...5, 0.05, "%.2f")
+                slider("停止阈值", input.wheel(\.deadZone), 0.01...20, 0.01, "%.2f")
+            }.disabled(!input.scroll.smooth)
+            WheelPreview(settings: PreviewValues(input.scroll))
+            option("模拟触控板滚动", input.wheel(\.smoothSimTrackpad)).disabled(!input.scroll.smooth)
+            if input.scope == nil {
+                option("按屏幕帧率校正滚动", input.value(\.frameSync))
+            }
         }
-        rule
         title("滚轮快捷键")
-        VStack(spacing: 10) {
+        PreferenceSection {
             shortcut("切换为横滚", \.toggle)
             shortcut("加速滚动", \.dash)
             shortcut("暂停平滑", \.block)

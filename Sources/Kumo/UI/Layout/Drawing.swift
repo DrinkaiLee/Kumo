@@ -6,7 +6,6 @@ extension NSColor {
             srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
             blue: CGFloat(rgb & 255) / 255, alpha: alpha)
     }
-    static let signal = NSColor(rgb: 0x61E2D0)
 }
 
 struct Tag {
@@ -20,8 +19,11 @@ struct WireDrawing {
     let frame: Frame
     var keys: Set<String>
     let labels: Bool
-    var accent = NSColor.signal
-    var dark = NSColor(rgb: 0x101419)
+    var isDark = false
+    var increasedContrast = false
+
+    private var accent: NSColor { NSColor(rgb: isDark ? 0x6BCCFF : 0x0061C8) }
+    private var onAccent: NSColor { NSColor(rgb: isDark ? 0x081C2C : 0xFFFFFF) }
     private func label(_ text: String, at p: CGPoint, font: NSFont, color: NSColor) {
         let att: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
         let size = (text as NSString).size(withAttributes: att)
@@ -40,10 +42,17 @@ struct WireDrawing {
         path.stroke()
     }
     func drawShell(scale: Double = 1.0) {
-        let styles: [(Int, Double, Double)] = [
-            (0x829AAA, 0.69, 0.52), (0x879CAA, 0.68, 0.57), (0xA4BAC8, 0.94, 1.0),
-            (0xE6F1F6, 1.30, 1), (0x90B0C3, 0.95, 0.96), (0xECF6FB, 1.24, 1), (0x61E2D0, 2.05, 1),
-        ]
+        let styles: [(Int, Double, Double)] =
+            isDark
+            ? [
+                (0x9DBBD5, 0.68, 0.49), (0x9EBDD8, 0.70, 0.57), (0xBED3E8, 0.95, 1),
+                (0xECF6FF, 1.37, 1), (0x99BBD5, 1.0, 0.95), (0xFFFFFF, 1.32, 1), (0x6BCCFF, 2.25, 1),
+            ]
+            : [
+                (0x62819F, 0.73, 0.55), (0x506D8B, 0.72, 0.60), (0x375273, 1.0, 0.95),
+                (0x152D4A, 1.42, 1), (0x3E6489, 1.0, 0.95), (0x0C233F, 1.38, 1), (0x0061C8, 2.35, 1),
+            ]
+        let weight = increasedContrast ? 1.3 * scale : scale
         let bins = Ink.allCases.map { _ in CGMutablePath() }
         let hidden = CGMutablePath()
         for l in frame.hidden {
@@ -62,16 +71,18 @@ struct WireDrawing {
         c.setLineCap(.round)
         c.setLineJoin(.round)
         if !frame.hidden.isEmpty {
-            c.setStrokeColor(NSColor(rgb: 0x90B3C9, alpha: 0.23).cgColor)
+            c.setStrokeColor(NSColor(rgb: isDark ? 0x9AB9D5 : 0x416383, alpha: isDark ? 0.21 : 0.18).cgColor)
             c.setLineWidth(0.68 * scale)
             c.addPath(hidden)
             c.strokePath()
         }
-        for outline in frame.outlines() { path(outline, color: NSColor(rgb: 0xD4E6EE), width: 1.20 * scale) }
+        for outline in frame.outlines() {
+            path(outline, color: NSColor(rgb: isDark ? 0xD4EBFF : 0x142C48), width: 1.32 * weight)
+        }
         for (i, bin) in bins.enumerated() where !bin.isEmpty {
             let (rgb, w, alpha) = styles[i]
             c.setStrokeColor(NSColor(rgb: rgb, alpha: alpha).cgColor)
-            c.setLineWidth(w * scale)
+            c.setLineWidth(w * weight)
             c.addPath(bin)
             c.strokePath()
         }
@@ -140,24 +151,24 @@ struct WireDrawing {
     func annotate(_ tags: [Tag]) {
         for t in tags {
             let active = keys.contains(t.key)
-            let col = active ? accent : NSColor(rgb: 0x789DAA)
+            let col = active || increasedContrast ? accent : NSColor(rgb: isDark ? 0x93BCD9 : 0x4E799F)
             let s = t.point
             let p = t.center
             let d: Double = t.side ? (p.x - s.x) : (p.y - s.y)
             let f = d < 0 ? -1.0 : 1.0
             let joint = t.side ? CGPoint(x: p.x - 28 * f, y: p.y) : CGPoint(x: p.x, y: p.y - 23 * f)
             path([s, joint, p], color: col.withAlphaComponent(active ? 1 : 0.77), width: active ? 1.4 : 0.9)
-            let rr = NSBezierPath(roundedRect: t.rect, xRadius: 5, yRadius: 5)
-            (active ? accent : NSColor(rgb: 0x16252B)).setFill()
+            let rr = NSBezierPath(roundedRect: t.rect, xRadius: 11.5, yRadius: 11.5)
+            (active ? accent : NSColor(rgb: isDark ? 0x243C55 : 0xFFFFFF)).setFill()
             rr.fill()
-            (active ? accent : NSColor(rgb: 0x38565F)).setStroke()
-            rr.lineWidth = 0.9
+            accent.withAlphaComponent(active || increasedContrast ? 1 : 0.38).setStroke()
+            rr.lineWidth = active ? 1.25 : 0.8
             rr.stroke()
             let title = frame.shell.badges[t.key] ?? t.key
             label(
-                title, at: p, font: .monospacedSystemFont(ofSize: 12, weight: .semibold), color: active ? dark : accent)
+                title, at: p, font: .systemFont(ofSize: 12, weight: .semibold), color: active ? onAccent : accent)
             let ring = NSBezierPath(ovalIn: CGRect(x: s.x - 4.5, y: s.y - 4.5, width: 9, height: 9))
-            dark.setFill()
+            onAccent.setFill()
             ring.fill()
             accent.setStroke()
             ring.lineWidth = 1
@@ -169,7 +180,7 @@ struct WireDrawing {
     func compass() {
         let p = frame.projection
         let center = CGPoint(x: 48, y: p.size.height - 47)
-        let colors = [0xF38378, 0x79D5A1, 0x79AFFF]
+        let colors = isDark ? [0xF98E85, 0x79D5A1, 0x79AFFF] : [0xCA3E39, 0x008555, 0x0063C6]
         for i in [0, 1, 2].sorted(by: { p.toward[$0] < p.toward[$1] }) {
             let sign: Double = i == 1 ? -1 : 1
             let x = sign * p.horizontal[i]
@@ -181,7 +192,7 @@ struct WireDrawing {
                 ["X", "Y", "Z"][i], at: .init(x: center.x + 30 * x, y: center.y + 30 * y),
                 font: .monospacedSystemFont(ofSize: 10, weight: .medium), color: color)
         }
-        NSColor(rgb: 0xDBE7F1).setFill()
+        NSColor(rgb: isDark ? 0xDBE7F1 : 0x273B53).setFill()
         NSBezierPath(ovalIn: NSRect(x: center.x - 2, y: center.y - 2, width: 4, height: 4)).fill()
     }
 }

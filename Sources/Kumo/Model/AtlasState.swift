@@ -46,9 +46,9 @@ final class AtlasState: ObservableObject {
         }
         onCatalogChange?()
     }
-    func count(extra: Bool) -> String {
+    func count(extra: Bool) -> Int {
         let n = definition?.groups(extra).reduce(0) { $0 + $1.rows.count } ?? 0
-        return String(format: "%02d", n)
+        return n
     }
     func control(_ id: String) -> Control? { allControls.first { $0.id == id } }
     private let discovery = DeviceDiscovery()

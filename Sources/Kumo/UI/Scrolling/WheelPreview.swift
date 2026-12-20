@@ -61,7 +61,7 @@ struct WheelPreview: View {
                     let width = major ? 34.0 : (n % 2 == 0 ? 21 : 14)
                     ctx.fill(
                         Path(roundedRect: CGRect(x: 3, y: y - 0.8, width: width, height: 1.6), cornerRadius: 0.8),
-                        with: .color(major ? .mintWire : Color(0x637889)))
+                        with: .color(major ? .wire : Color.low.opacity(0.68)))
                 }
             }.frame(width: 40, height: 50).clipped()
             VStack(alignment: .leading, spacing: 4) {
@@ -82,7 +82,7 @@ struct WheelPreview: View {
                 }.buttonStyle(.plain).help(label).accessibilityLabel(label)
             }
         }.padding(.horizontal, 12).frame(height: 58)
-            .background(Color(0x10161C), in: RoundedRectangle(cornerRadius: 9))
+            .background(Color.inset, in: RoundedRectangle(cornerRadius: 12))
             .onDisappear { drive.stop() }.onChange(of: settings) { _ in drive.stop() }
     }
 }

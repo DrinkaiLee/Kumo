@@ -107,7 +107,6 @@ final class PermissionHelper {
             window.delegate = self
             window.isReleasedWhenClosed = false
             window.title = permission.usesAppMenu ? "Kumo · 授权" : "Kumo · " + permission.name
-            window.appearance = NSAppearance(named: .darkAqua)
             window.level = .floating
             window.hidesOnDeactivate = false
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -188,7 +187,7 @@ private struct PermissionCard: View {
         @Published var accepted: Bool?
     }
     @StateObject private var status = AccessStatus()
-    private let mint = Color(red: 0.38, green: 0.89, blue: 0.82)
+    private let accent = Color.wire
 
     private var instruction: String {
         if status.granted { return "Kumo 已获授权。" }
@@ -207,19 +206,19 @@ private struct PermissionCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(app.lastPathComponent).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                     Text(status.granted ? "已授权" : permission.usesAppMenu ? "从系统菜单添加" : "按住此处拖动")
-                        .font(.system(size: 12)).foregroundStyle(mint)
+                        .font(.system(size: 12)).foregroundStyle(accent)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: status.granted ? "checkmark.circle.fill" :
                     permission.usesAppMenu ? "plus.circle" : "hand.draw")
-                    .font(.system(size: 17)).foregroundStyle(mint)
+                    .font(.system(size: 17)).foregroundStyle(accent)
             }
             .padding(9)
-            .background(mint.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+            .background(accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
             .overlay {
                 if !permission.usesAppMenu && !status.granted {
                     RoundedRectangle(cornerRadius: 10)
-                        .stroke(mint.opacity(0.55), style: StrokeStyle(dash: [5, 4]))
+                        .stroke(accent.opacity(0.55), style: StrokeStyle(dash: [5, 4]))
                     AppFileDrag(app: app, icon: icon) { status.accepted = $0 }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -245,8 +244,7 @@ private struct PermissionCard: View {
             }.controlSize(.small)
         }
         .padding(13).frame(width: 232, alignment: .leading)
-        .background(Color(red: 0.09, green: 0.11, blue: 0.14))
-        .preferredColorScheme(.dark)
+        .background(.regularMaterial)
         .task {
             while !Task.isCancelled {
                 let current = permission.granted

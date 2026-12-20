@@ -50,7 +50,7 @@ final class InputController: NSObject, ObservableObject {
     private var deadline: Date?
     private var oldApp: URL?
     @Published var editor: KeySelection?
-    private var runningSession = false
+    private(set) var runningSession = false
     private var sleeping = false
     var showSettings: (() -> Void)?
     var showWindow: (() -> Void)?

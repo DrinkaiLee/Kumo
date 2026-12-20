@@ -77,12 +77,7 @@ class ToastContentView: NSView {
         effectView.state = .active
         effectView.blendingMode = .behindWindow
 
-        if #available(macOS 10.14, *) {
-            effectView.material = .hudWindow
-            effectView.appearance = NSAppearance(named: .vibrantDark)
-        } else {
-            effectView.material = .dark
-        }
+        effectView.material = .popover
 
         effectView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(effectView)
@@ -166,7 +161,7 @@ class ToastContentView: NSView {
         self.showsAccentIndicator = showsAccentIndicator
 
         if let img = icon {
-            let tintedIcon = tintImage(img, color: accentColor ?? NSColor.white)
+            let tintedIcon = tintImage(img, color: accentColor ?? NSColor.labelColor)
             iconView.image = tintedIcon
             iconView.isHidden = false
             hasIcon = true

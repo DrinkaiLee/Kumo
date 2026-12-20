@@ -21,7 +21,12 @@ if [[ -L "$target" || ( -e "$target" && "$(/usr/bin/plutil -extract CFBundleIden
     exit 1
 fi
 
-/usr/bin/swift build -c release
+# Some SwiftPM builds stamp the deployment target as the linked SDK, which
+# makes AppKit choose legacy controls. Keep the actual SDK and minimum distinct.
+sdk_version="$(/usr/bin/xcrun --sdk macosx --show-sdk-version)"
+minimum="$(/usr/bin/plutil -extract LSMinimumSystemVersion raw "$plist")"
+/usr/bin/swift build -c release -Xlinker -platform_version -Xlinker macos \
+    -Xlinker "$minimum" -Xlinker "$sdk_version"
 stage="$(/usr/bin/mktemp -d "$PWD/.build/package.XXXXXXXX")"
 trap '/bin/rm -rf -- "$stage"' EXIT
 app="$stage/Kumo.app"

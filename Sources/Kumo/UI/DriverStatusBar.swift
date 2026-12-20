@@ -14,7 +14,7 @@ struct DriverStatusBar: View {
     }
 
     private var next: NextStep? {
-        guard input.requested, !input.switching, input.device != nil else { return nil }
+        guard input.runningSession, input.requested, !input.switching, input.device != nil else { return nil }
         if !input.authorized { return .grant }
         if input.otherActive { return .switchTool }
         if input.startupFailed { return .retry }
@@ -24,8 +24,8 @@ struct DriverStatusBar: View {
     private var status: String { input.statusText }
     private var tone: Color {
         if next == .resumeDevice { return .sub }
-        if next != nil || input.switching { return Color(0xFFCA80) }
-        return input.active ? .mintWire : .sub
+        if next != nil || input.switching { return .warningInk }
+        return input.active ? .green : .sub
     }
     private var detail: String {
         if !input.message.isEmpty { return input.message }
@@ -55,29 +55,31 @@ struct DriverStatusBar: View {
         HStack(spacing: 9) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text("鼠标增强").font(.system(size: 13.5, weight: .semibold))
+                    Image(systemName: "computermouse.fill").font(.system(size: 15)).foregroundColor(.wire)
+                    Text("鼠标增强").font(.system(size: 15, weight: .semibold))
                     Circle().fill(tone).frame(width: 6, height: 6).padding(.leading, 2)
-                    Text(status).font(.system(size: 12, weight: .medium)).foregroundColor(tone)
+                    Text(status).font(.system(size: 12, weight: .medium)).foregroundColor(next != nil ? tone : .sub)
                 }.lineLimit(1)
-                Text(detail).font(.system(size: 11.5)).foregroundColor(.sub)
-                    .fixedSize(horizontal: false, vertical: true).help(input.hint)
+                if !input.message.isEmpty || testing || (!input.active && input.runningSession) || next != nil {
+                    Text(detail).font(.system(size: 12)).foregroundColor(.sub)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if let action = next {
                 Button {
                     perform(action)
                 } label: {
                     Text(action.rawValue).font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.mintWire).padding(.horizontal, 8).frame(height: 26)
-                        .background(Color.mintWire.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+                        .foregroundColor(.wire).padding(.horizontal, 8).frame(height: 26)
+                        .background(Color.wire.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).fixedSize()
                     .help(action == .grant ? "前往系统设置中的「\(PermissionHelper.Permission.accessibility.name)」" : input.hint)
             }
             Toggle("鼠标增强", isOn: Binding(get: { input.requested }, set: { input.setRequested($0) }))
                 .toggleStyle(.switch).labelsHidden().controlSize(.small)
-                .tint(.mintWire).disabled(input.switching).help("控制所有鼠标的按键与滚动增强")
+                .disabled(input.switching).help("控制所有鼠标的按键与滚动增强")
                 .accessibilityValue(status)
-        }.padding(.horizontal, 18).padding(.vertical, 9)
-            .background(Color.panel)
+        }.padding(.horizontal, 20).padding(.top, 11).padding(.bottom, 4).help(input.hint)
     }
 }
