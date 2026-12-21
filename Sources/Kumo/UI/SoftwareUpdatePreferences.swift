@@ -23,14 +23,14 @@ struct SoftwareUpdatePreferences: View {
             }
             if case .checked(.newer(let release)) = updates.phase {
                 HStack {
-                    Link("查看版本说明", destination: release.page)
+                    Link(release.supportsInstall ? "查看版本说明" : "打开发布页手动下载", destination: release.page)
                     Spacer()
                     if release.supportsInstall && updates.canInstall {
                         Button("重新检查") { updates.check() }.buttonStyle(.link)
                     }
                 }.font(.system(size: 12))
             } else if case .failed = updates.phase {
-                Link("打开 GitHub 发布页", destination: SoftwareRelease.releases).font(.system(size: 12))
+                Link("打开 GitHub 发布页", destination: SoftwareRelease.latest).font(.system(size: 12))
             }
         }
     }
@@ -46,7 +46,7 @@ struct SoftwareUpdatePreferences: View {
             if !updates.canInstall {
                 Text("发现 \(release.version)，请在 Apple 芯片的 Kumo 正式版中安装。")
             } else if !release.supportsInstall {
-                Text("发现 \(release.version)，尚无可在线安装的签名更新包。")
+                Text("发现 \(release.version)，暂时无法确认更新文件，可从发布页下载。")
             } else {
                 Text("发现 \(release.version)，安装后会重新打开 Kumo。")
             }

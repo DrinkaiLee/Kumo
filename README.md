@@ -4,7 +4,7 @@
 
 Kumo 是一款 macOS 鼠标与键盘工具。点按三维模型上的按键即可修改映射。你还可以查看鼠标电量和 DPI，为不同应用调整滚轮手感，或展开机械键盘，试听线性轴与段落轴。
 
-[下载 Kumo v1.6.0 · Apple 芯片](https://github.com/DrinkaiLee/Kumo/releases/download/v1.6.0/Kumo-v1.6.0-macOS-arm64.zip) · [红轴与茶轴试听（MP4）](https://github.com/DrinkaiLee/Kumo/releases/download/v1.4.0/Kumo-MX.mp4) · [键盘操作](#键盘) · [机型格式](Skills/kumo-add-mouse/references/format.md) · [非商用许可](#许可与致谢)
+[下载 Kumo v1.6.1 · Apple 芯片](https://github.com/DrinkaiLee/Kumo/releases/download/v1.6.1/Kumo-v1.6.1-macOS-arm64.zip) · [红轴与茶轴试听（MP4）](https://github.com/DrinkaiLee/Kumo/releases/download/v1.4.0/Kumo-MX.mp4) · [键盘操作](#键盘) · [机型格式](Skills/kumo-add-mouse/references/format.md) · [非商用许可](#许可与致谢)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Previews/Kumo-Dark.png">
@@ -221,7 +221,9 @@ SwiftPM 将纯逻辑、macOS 硬件访问、应用宿主分成三个目标。依
 
 在「设置 → 通用 → 软件更新」点击「检查更新」。Kumo 只在手动检查时查询 [GitHub 正式版](https://github.com/DrinkaiLee/Kumo/releases/latest)。找到适用的签名更新后，点击「下载并安装…」，在更新窗口确认。安装时会退出并重新打开 Kumo。个人配置会保留，macOS 可能要求重新确认系统权限。
 
-从 v1.4.0 或更早版本升级时，请先退出旧版，手动安装一次 v1.5.0 或更新的正式版。之后即可在应用内检查和安装更新。编辑预览版只提供查询和版本说明。若新版没有签名清单，界面会提供发布页链接。
+从 v1.6.1 开始，Kumo 直接查询 GitHub 的最新正式发布页。只有在发现更高版本时，才会检查更新清单和安装包的可用性。这些请求只读取响应头，不消耗 GitHub REST API 的匿名查询额度，也不需要 GitHub 账号或令牌。编辑预览版仅提供查询和版本说明。更新文件暂时不可用时，仍可从发布页手动下载。
+
+**旧版出现「GitHub 请求次数已达上限」时**，v1.5.0 和 v1.6.0 用户可以等待[当前网络的匿名额度](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)恢复后再点「检查更新」，也可以直接从[最新正式发布页](https://github.com/DrinkaiLee/Kumo/releases/latest)下载 Apple 芯片版 ZIP。完全退出旧版，解压并替换「应用程序」中的 Kumo.app，保留已有配置。v1.4.0 及更早版本需要先手动安装一次。
 
 Sparkle 验证更新清单和压缩包的签名。macOS 另行依据[应用的代码签名身份](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac)识别应用。当前版本采用临时签名，安装后系统仍可能要求重新授予辅助功能或输入监控权限。
 

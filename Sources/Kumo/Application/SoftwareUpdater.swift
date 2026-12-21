@@ -33,8 +33,13 @@ final class SoftwareUpdater: NSObject, ObservableObject, SPUUpdaterDelegate {
         Task {
             do {
                 phase = .checked(try await SoftwareRelease.check(installed: version))
-            } catch SoftwareRelease.Failure.rateLimited {
-                phase = .failed("GitHub 请求次数已达上限，请稍后重试。")
+            } catch SoftwareRelease.Failure.rateLimited(let reset) {
+                if let reset, reset > Date() {
+                    let time = reset.formatted(date: .abbreviated, time: .standard)
+                    phase = .failed("GitHub 暂时限流，请在 \(time) 后再试，或直接打开发布页。")
+                } else {
+                    phase = .failed("GitHub 暂时限流，请稍后重试或直接打开发布页。")
+                }
             } catch is URLError {
                 phase = .failed("无法连接 GitHub，请检查网络后重试。")
             } catch {
