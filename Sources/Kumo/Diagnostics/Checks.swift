@@ -9,6 +9,7 @@ func runChecks() {
     checkCatalog()
     checkReceiverStatus()
     checkDeviceWorkspaces()
+    checkAppleKeyboards()
     checkWorkspaceRouting()
     checkAppTheme()
     WheelMotion.selfCheck()

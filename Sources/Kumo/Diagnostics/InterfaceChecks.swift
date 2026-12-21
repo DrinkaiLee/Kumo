@@ -43,13 +43,13 @@ func checkWorkspaceRouting() {
     precondition(nav.screen == .device(.mouse) && nav.sidebarVisible && state.preview == "g502")
     print("PASS independent sidebars, canvas navigation, settings return and library routing")
 
-    precondition(Set(KeyboardIndex.keys.map(\.id)) == Set(KeyboardLayout.standard.keys.map(\.id)))
-    precondition(KeyboardIndex.keys.count == 104)
-    precondition(KeyboardIndex.matches("  a ").map(\.id) == ["A"])
-    precondition(KeyboardIndex.matches("空格").map(\.id) == ["Space"])
-    precondition(Set(KeyboardIndex.matches("enter").map(\.id)) == ["Enter", "PadEnter"])
-    precondition(KeyboardIndex.matches("option").count == 2 && KeyboardIndex.matches("command").count == 2)
-    precondition(KeyboardIndex.matches("no-such-key").isEmpty)
+    precondition(Set(KeyboardIndex.standard.keys.map(\.id)) == Set(KeyboardLayout.standard.keys.map(\.id)))
+    precondition(KeyboardIndex.standard.keys.count == 104)
+    precondition(KeyboardIndex.standard.matches("  a ").map(\.id) == ["A"])
+    precondition(KeyboardIndex.standard.matches("空格").map(\.id) == ["Space"])
+    precondition(Set(KeyboardIndex.standard.matches("enter").map(\.id)) == ["Enter", "PadEnter"])
+    precondition(KeyboardIndex.standard.matches("option").count == 2 && KeyboardIndex.standard.matches("command").count == 2)
+    precondition(KeyboardIndex.standard.matches("no-such-key").isEmpty)
     print("PASS keyboard sidebar coverage and key search across main and numeric blocks")
 }
 
@@ -149,4 +149,11 @@ func checkHostedInterface() {
     _ = layout()
     precondition(s.device == nil && s.devices.isEmpty && !s.canTest)
     print("PASS rapid model changes, interrupted reveal, resize and disconnect")
+    s.selectWorkspace(.keyboard)
+    for model in [KeyboardVariant.air13,.numericTouch,.magic,.pro16,.mechanical] {
+        s.keyboardView.select(model)
+        precondition(viewport(KeyboardViewport.self) === keyboard)
+        precondition(s.keyboardView.layer == .assembled)
+    }
+    print("PASS MacBook, Magic Keyboard and mechanical model changes in the shared viewport")
 }

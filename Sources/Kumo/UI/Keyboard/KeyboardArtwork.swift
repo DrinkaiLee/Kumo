@@ -3,13 +3,14 @@ import simd
 
 extension KeyboardKey {
     var capSurface: CGPath {
-        let w = width * KeyboardLayout.unit, h = height * KeyboardLayout.unit
+        let w = mmWidth, h = mmHeight
         let rect = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
-        return CGPath(roundedRect: rect.insetBy(dx: 2.8, dy: 2.8), cornerWidth: 1.5, cornerHeight: 1.5, transform: nil)
+        let gap: CGFloat = lowProfile == nil ? 2.8 : 1.4
+        return CGPath(roundedRect: rect.insetBy(dx: gap, dy: gap), cornerWidth: 1.5, cornerHeight: 1.5, transform: nil)
     }
 
     var bindingMark: CGPath {
-        let rect = CGRect(x: -2.5, y: -height * KeyboardLayout.unit / 2 + 3.7, width: 5, height: 1.3)
+        let rect = CGRect(x: -2.5, y: -mmHeight / 2 + (lowProfile == nil ? 3.7 : 1.8), width: 5, height: 1.3)
         return CGPath(roundedRect: rect, cornerWidth: 0.65, cornerHeight: 0.65, transform: nil)
     }
 }
@@ -51,15 +52,15 @@ struct KeyboardArtwork {
 
     init(shell: Shell, layout: KeyboardLayout, camera: Orbit, exact: Bool = true, keycaps: Bool = true,
          lampLift: Double = 0, switchVertices: Range<Int>? = nil, projection: Projection? = nil,
-         press: KeyDepression? = nil) {
+         press: KeyDepression? = nil, apple: AppleKeyboard? = nil) {
         self.press = press
         self.layout = layout
         let orbit = camera.centered
-        size = orbit.keyboardSize
+        size = projection?.size ?? orbit.keyboardSize
         let frame = Frame(shell, size: size, view: orbit, labels: false, mesh: true, showHidden: false,
                           eyeDistance: orbit.keyboardEye, traceStrokes: !exact, using: projection)
         let p = frame.projection
-        let keys = keycaps ? layout.keys : []
+        let keys = keycaps ? (apple?.keys ?? layout.keys) : []
         let index = Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($1.id, $0) })
         let paths = (0...keys.count).map { _ in Ink.allCases.map { _ in CGMutablePath() } }
         for edge in exact ? VisibleEdges.trace(frame) : frame.visible {
@@ -84,7 +85,7 @@ struct KeyboardArtwork {
                                mark: plane.map(key.bindingMark)))
         }
         drawing = layers
-        if !keycaps { lights = []; return }
+        if !keycaps || apple != nil { lights = []; return }
         lights = layout.indicators.compactMap { indicator in
             let center = indicator.center
             let origin = Point3(center.x, center.y, KeyboardLayout.deck(at: center.y) + 0.06 + lampLift)

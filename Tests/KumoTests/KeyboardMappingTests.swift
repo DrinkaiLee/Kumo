@@ -27,6 +27,23 @@ struct KeyboardMappingTests {
         #expect(keyboard(0x05ac, "OEM", product: 0x024f, name: "Wireless Keyboard").eligible)
     }
 
+    @Test func identifiesAppleEnclosuresWithoutSwappingTheirKeys() {
+        let models: [Int:MagicKeyboardModel] = [
+            0x0267:.compact, 0x026c:.numeric, 0x029c:.compact, 0x029a:.compactTouch,
+            0x029f:.numericTouch, 0x0320:.compact, 0x0321:.compactTouch, 0x0322:.numericTouch,
+        ]
+        for (pid, model) in models {
+            let device = keyboard(0x05ac,"Apple Inc.",product:pid)
+            #expect(device.magicModel == model)
+            #expect(!device.eligible)
+        }
+        #expect(keyboard(0x004c,"",product:0x0322,name:"Magic Keyboard",link:"Bluetooth").magicModel == .numericTouch)
+        #expect(keyboard(0x05ac,"Apple",product:0x0321,builtIn:true).magicModel == nil)
+        #expect(keyboard(0x05ac,"Apple",product:0x0321,virtual:true).magicModel == nil)
+        #expect(keyboard(0x05ac,"OEM",product:0x0321,name:"Wireless Keyboard").magicModel == nil)
+        #expect(keyboard(0x05ac,"Apple",product:1).magicModel == nil)
+    }
+
     private final class Port: KeyboardMappingPort {
         typealias Entry = KeyboardMapping.Entry
         let id: UInt64 = 123

@@ -29,7 +29,7 @@ struct KeyboardCanvas: NSViewRepresentable {
     }
     func updateNSView(_ view: KeyboardViewport, context: Context) {
         view.bindings = bindings
-        view.press.soundEnabled = soundEnabled
+        view.press.soundEnabled = soundEnabled && scene.apple == nil
         view.update(
             scene, dark: context.environment.colorScheme == .dark,
             reduceMotion: context.environment.accessibilityReduceMotion, customized: Set(bindings.actions.keys))
@@ -48,6 +48,8 @@ final class KeyboardViewport: NSView {
     private var renderer: WireRenderer?
     private weak var fadingBoard: CALayer?
     private var blendBoard = false
+    private var renderedVariant: KeyboardVariant?
+    private var renderedPalmRest: Bool?
     private var renderedLayer: KeyboardLayer?
     private var renderedKind: SwitchKind?
     private var noteProjection: Projection?
@@ -60,6 +62,8 @@ final class KeyboardViewport: NSView {
     private var previous: Style?
 
     private struct Style: Equatable {
+        let variant: KeyboardVariant
+        let palmRest: Bool
         let camera: Orbit
         let layer: KeyboardLayer
         let kind: SwitchKind
@@ -70,12 +74,13 @@ final class KeyboardViewport: NSView {
     }
 
     func update(_ scene: KeyboardScene, dark: Bool, reduceMotion: Bool = false, customized: Set<String> = []) {
-        let changedLayer = previous != nil && previous?.layer != scene.layer
+        let changedModel = previous != nil && (previous?.variant != scene.variant || previous?.palmRest != scene.palmRest)
+        let changedLayer = changedModel || (previous != nil && previous?.layer != scene.layer)
         let animate = !staticRendering && !reduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         press.reduceMotion = !animate
         motion.set(scene.camera, in: self, animated: animate && !changedLayer, expanded: scene.expanded)
         let style = Style(
-            camera: scene.camera, layer: scene.layer, kind: scene.kind, expanded: scene.expanded, dark: dark,
+            variant: scene.variant, palmRest: scene.palmRest, camera: scene.camera, layer: scene.layer, kind: scene.kind, expanded: scene.expanded, dark: dark,
             labels: scene.labels,
             notes: scene.notes, lights: scene.lights, customized: customized)
         guard self.scene !== scene || previous != style else { return }
@@ -90,7 +95,7 @@ final class KeyboardViewport: NSView {
             fadingBoard?.removeFromSuperlayer()
             blendBoard = false
             if animate, !isHiddenOrHasHiddenAncestor, window?.isVisible == true {
-                blendBoard = changedLayer && renderedLayer?.isBoardPart == true && style.layer.isBoardPart
+                blendBoard = changedModel || (changedLayer && renderedLayer?.isBoardPart == true && style.layer.isBoardPart)
                 if !blendBoard {
                     let fade = CABasicAnimation(keyPath: "opacity")
                     fade.fromValue = 0.25
@@ -132,11 +137,12 @@ final class KeyboardViewport: NSView {
         guard let scene, let style = previous, bounds.width > 1, bounds.height > 1 else { return }
         let camera = motion.presented ?? scene.camera
         let keycaps = style.layer == .assembled
-        let held = press.depression
+        var held = press.depression
+        if scene.apple != nil { held?.travel = 0.92 }
         let rest = held == nil ? nil : surface
-        let stack = keycaps ? KeyboardStack.shared(style.kind) : nil
-        let shell = rest?.shell ?? stack?.positioned(motion.separation) ?? style.layer.model(for: style.kind)
-        let size = camera.keyboardSize
+        let stack = keycaps && scene.apple == nil ? KeyboardStack.shared(style.kind) : nil
+        let shell = rest?.shell ?? scene.apple?.shell ?? stack?.positioned(motion.separation) ?? style.layer.model(for: style.kind)
+        let size = style.variant.size(for: camera, palmRest: style.palmRest)
         let base =
             rest?.projection
             ?? Projection(
@@ -153,7 +159,10 @@ final class KeyboardViewport: NSView {
         let projection = held.map { base.moving($0.id, in: shell, by: $0.offset) } ?? base
         var outgoing: WireRenderer?
         defer { outgoing?.hide() }
-        if renderedLayer != style.layer || renderedKind != style.kind {
+        if renderedLayer != style.layer || renderedKind != style.kind || renderedVariant != style.variant
+            || renderedPalmRest != style.palmRest {
+            renderedVariant = style.variant
+            renderedPalmRest = style.palmRest
             if blendBoard { outgoing = renderer } else { renderer?.hide() }
             renderer = nil
             renderedLayer = style.layer
@@ -164,7 +173,7 @@ final class KeyboardViewport: NSView {
         if !staticRendering && renderer == nil {
             renderer = WireRenderer(
                 shell: shell, keyboard: true,
-                switchVertices: keycaps ? KeyboardStack.shared(style.kind).switchVertices : nil)
+                switchVertices: stack?.switchVertices, apple: scene.apple)
         }
         let annotate =
             (style.expanded || (style.layer == .exploded && style.notes)) && camera.pose == .iso && !motion.running
@@ -175,7 +184,7 @@ final class KeyboardViewport: NSView {
                 dark: style.dark, labels: style.labels,
                 lights: style.lights, customized: style.customized, press: held,
                 keycaps: keycaps, separation: motion.separation,
-                kind: style.layer == .pcb ? nil : style.kind)
+                kind: style.layer == .pcb || scene.apple != nil ? nil : style.kind)
             if renderer.present(projection, style: look, in: self, rect: target) {
                 if let outgoing { fadingBoard = renderer.crossfade(from: outgoing) }
                 if annotate { noteProjection = projection }
@@ -191,7 +200,7 @@ final class KeyboardViewport: NSView {
             shell: shell, layout: .standard, camera: camera,
             exact: !motion.running && !dragging && held == nil, keycaps: keycaps,
             lampLift: KeyboardStack.lampHeight + KeyboardStack.Part.bezel.lift(motion.separation),
-            switchVertices: stack?.switchVertices, projection: projection, press: held)
+            switchVertices: stack?.switchVertices, projection: projection, press: held, apple: scene.apple)
         if annotate { noteProjection = projection }
         window?.invalidateCursorRects(for: self)
     }
@@ -206,7 +215,7 @@ final class KeyboardViewport: NSView {
             c.concatenate(art.transform(in: bounds.size, camera: camera))
             art.draw(
                 in: c, darkMode: style.dark, labels: style.labels, lit: style.lights,
-                accent: style.layer == .pcb ? nil : style.kind.accent(dark: style.dark),
+                accent: style.variant != .mechanical ? (style.dark ? "#72c8ff" : "#075da7") : (style.layer == .pcb ? nil : style.kind.accent(dark: style.dark)),
                 customized: style.customized
             )
             c.restoreGState()
@@ -262,8 +271,9 @@ final class KeyboardViewport: NSView {
     @objc private func abortPress(_ note: Notification) { cancelInput() }
 
     private func key(at point: CGPoint, camera: Orbit) -> String? {
-        let tx = KeyboardArtwork.transform(from: camera.keyboardSize, in: bounds.size, camera: camera)
-        return surface?.key(at: point.applying(tx.inverted()))
+        guard let surface else { return nil }
+        let tx = KeyboardArtwork.transform(from: surface.projection.size, in: bounds.size, camera: camera)
+        return surface.key(at: point.applying(tx.inverted()))
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -321,14 +331,15 @@ final class KeyboardViewport: NSView {
             return
         }
         let layer = scene.layer
+        let variant = scene.variant
         // Give a double click a chance to reset the camera without opening a sheet.
         let click = DispatchWorkItem { [weak self, weak scene] in
             guard let self, let scene, self.window != nil, self.inActiveWorkspace,
-                scene.layer == layer, !scene.expanded, scene.camera == camera
+                scene.layer == layer, scene.variant == variant, !scene.expanded, scene.camera == camera
             else { return }
             if layer == .switches {
                 scene.show(.exploded)
-            } else if let key = KeyboardBindingKey(id) {
+            } else if let key = scene.index.key(id) {
                 self.bindings?.selection = key
             }
         }

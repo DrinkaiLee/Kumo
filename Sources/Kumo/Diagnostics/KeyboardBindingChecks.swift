@@ -3,8 +3,8 @@ import AppKit
 /// All events stay in memory. Neither an input tap nor a real action is started.
 func checkKeyboardBindings() {
     let codes = KeyboardBindingKey.codes
-    precondition(Set(codes.keys) == Set(KeyboardLayout.standard.keys.map(\.id)))
-    precondition(Set(codes.values).count == 104)
+    precondition(Set(codes.keys) == Set(KeyboardLayout.standard.keys.map(\.id)).union(["F16","F17","F18","F19","PadEqual"]))
+    precondition(Set(codes.values).count == 109)
     precondition(codes["A"] == 0 && codes["PadEnter"] == 76 && codes["Enter"] == 36)
     precondition(codes["AltRight"] == 61 && codes["MetaLeft"] == 55)
     let name = "local.kumo.binding-check.\(UUID().uuidString)"

@@ -19,15 +19,7 @@ struct KeyboardPreference: View {
 
     var body: some View {
         PreferenceSection {
-            HStack(spacing: 7) {
-                Image(systemName: "keyboard").foregroundColor(.wire).accessibilityHidden(true)
-                Text("键盘 Mac 模式").font(.system(size: 13.5, weight: .medium))
-                    .frame(maxWidth: .infinity, minHeight: 23, alignment: .leading).accessibilityHidden(true)
-                PanelSwitch(title: "键盘 Mac 模式", isOn: Binding(get: { mode.enabled }, set: mode.setEnabled))
-            }
-            Text("仅自动应用于非 Apple 外接键盘。\n左右两侧的 ⌥ Option 和 ⌘ Command 互换。")
-                .font(.system(size: 12)).foregroundColor(.sub).lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
+            KeyboardOptions(mode: mode, preview: preview, inSettings: true)
             if mode.scanFailed {
                 Text("无法读取键盘列表").font(.caption).foregroundColor(.warningInk)
             } else if mode.enabled && mode.devices.isEmpty {

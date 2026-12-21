@@ -8,6 +8,7 @@ final class KeyboardMode: ObservableObject {
     @Published private(set) var enabled = true
     @Published private(set) var exceptions = Set<String>()
     @Published private(set) var devices = [KeyboardResult]()
+    @Published private(set) var magicKeyboards = Set<MagicKeyboardModel>()
     @Published private(set) var scanFailed = false
     private let enabledKey = "Kumo.keyboard.macMode"
     private let exceptionsKey = "Kumo.keyboard.exceptions"
@@ -56,9 +57,11 @@ final class KeyboardMode: ObservableObject {
                 .intersection([.maskCommand, .maskAlternate]).isEmpty
             let rows = mapper.refresh(enabled: enabled, exceptions: exceptions, preview: preview,
                                       retry: retry, modifiersHeld: held)
+            let magic = mapper.magicKeyboards
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == token else { return }
                 self.pending = false
+                if self.magicKeyboards != magic { self.magicKeyboards = magic }
                 if self.scanFailed != (rows == nil) { self.scanFailed = rows == nil }
                 // Identical keyboards share one user preference. Display any
                 // write failure even when another copy of the same model works.

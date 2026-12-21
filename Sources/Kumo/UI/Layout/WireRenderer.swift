@@ -63,6 +63,7 @@ final class WireRenderer {
         DispatchQueue.global(qos: .utility).async { _ = Pipelines.shared }
     }
 
+    private let keyboardGlyphs: KeyboardGlyphs?
     private let gpu: Pipelines
     private let faces, lines: MTLBuffer
     private let indexCount, lineCount, outlineCount: Int
@@ -71,8 +72,14 @@ final class WireRenderer {
     private var surface: CAMetalLayer?
     private let day, night: [SIMD4<Float>]
 
-    init?(shell: Shell, keyboard: Bool, switchVertices: Range<Int>? = nil) {
-        guard let gpu = Pipelines.shared, !keyboard || gpu.glyphs != nil else { return nil }
+    init?(shell: Shell, keyboard: Bool, switchVertices: Range<Int>? = nil, apple: AppleKeyboard? = nil) {
+        guard let gpu = Pipelines.shared else { return nil }
+        if let apple {
+            keyboardGlyphs = KeyboardGlyphs(device: gpu.device, apple: apple)
+        } else {
+            keyboardGlyphs = keyboard ? gpu.glyphs : nil
+        }
+        guard !keyboard || keyboardGlyphs != nil else { return nil }
         self.gpu = gpu
         self.keyboard = keyboard
         let indices = shell.faces.flatMap { [UInt32($0.a), UInt32($0.b), UInt32($0.c)] }
@@ -201,7 +208,7 @@ final class WireRenderer {
         encoder.setVertexBytes(&visible, length: 4, index: 5)
         encoder.setDepthStencilState(gpu.visible)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: outlineCount)
-        if keyboard, style.keycaps, let atlas = gpu.glyphs {
+        if keyboard, style.keycaps, let atlas = keyboardGlyphs {
             let quads = atlas.vertices(
                 projection: p, labels: style.labels, lights: style.lights, separation: style.separation,
                 customized: style.customized, press: style.press)

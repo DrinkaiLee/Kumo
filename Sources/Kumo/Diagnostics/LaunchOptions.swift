@@ -25,6 +25,8 @@ struct LaunchOptions {
     func selectKeyboard(in state: AtlasState) {
         guard value("--workspace") == "keyboard" else { return }
         state.selectWorkspace(.keyboard)
+        if let raw = value("--keyboard"), let model = KeyboardVariant(rawValue: raw) { state.keyboardView.select(model) }
+        if arguments.contains("--keys-only") { state.keyboardView.togglePalmRest() }
         if let raw = value("--layer"), let layer = KeyboardLayer(rawValue: raw) {
             state.keyboardView.show(layer)
         }
@@ -120,7 +122,7 @@ struct LaunchOptions {
                 guard let data = bitmap.representation(using: .png, properties: [:]) else { exit(2) }
                 do {
                     try data.write(to: URL(fileURLWithPath: output))
-                    print(state.workspace == .keyboard ? "ANSI 104" : state.heading, view.bounds.size)
+                    print(state.workspace == .keyboard ? state.keyboardView.variant.title : state.heading, view.bounds.size)
                 } catch {
                     print(error)
                     exit(2)

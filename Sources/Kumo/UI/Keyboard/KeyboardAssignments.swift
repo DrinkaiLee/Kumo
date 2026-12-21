@@ -22,11 +22,13 @@ struct KeyboardAssignments: View {
     private let scrollerWidth = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .overlay)
     @ObservedObject var bindings: KeyboardBindings
     let scene: KeyboardScene
+    let index: KeyboardIndex
+    let model: KeyboardVariant
     @PanelState private var query = ""
     @PanelState private var expanded: KeyboardKey.Cluster?
     @Environment(\.colorScheme) private var scheme
     private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var assigned: [KeyboardBindingKey] { KeyboardIndex.keys.filter { bindings.actions[$0.id] != nil } }
+    private var assigned: [KeyboardBindingKey] { index.keys.filter { bindings.actions[$0.id] != nil } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -40,7 +42,7 @@ struct KeyboardAssignments: View {
                 Image(systemName: "magnifyingglass").foregroundColor(.low)
                 TextField("搜索键位", text: $query).textFieldStyle(.plain)
                     .onSubmit {
-                        let result = KeyboardIndex.matches(query)
+                        let result = index.matches(query)
                         if result.count == 1 { bindings.selection = result.first }
                     }
                 if !query.isEmpty {
@@ -54,7 +56,7 @@ struct KeyboardAssignments: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if searching {
-                        let result = KeyboardIndex.matches(query)
+                        let result = index.matches(query)
                         if result.isEmpty {
                             Text("没有匹配的键位").foregroundColor(.low).padding(.vertical, 12)
                         } else {
@@ -65,12 +67,12 @@ struct KeyboardAssignments: View {
                             section("已自定义", count: assigned.count)
                             keys(assigned)
                         }
-                        section("按区域查找", count: KeyboardIndex.keys.count)
+                        section(model == .mechanical ? "按区域查找" : "可自定义键位", count: index.keys.count)
                         VStack(spacing: 0) {
-                            ForEach(KeyboardIndex.groups) { group in
+                            ForEach(index.groups) { group in
                                 groupButton(group)
                                 if group.id == expanded { keys(group.keys) }
-                                if group.id != .keypad { Divider().padding(.leading, 42) }
+                                if group.id != index.groups.last?.id { Divider().padding(.leading, 42) }
                             }
                         }.preferenceGroup()
                     }
@@ -86,7 +88,15 @@ struct KeyboardAssignments: View {
             if !bindings.status.isEmpty {
                 Text(bindings.status).font(.caption).foregroundColor(.warningInk)
             }
-            SwitchAudition(scene: scene)
+            if model == .mechanical {
+                SwitchAudition(scene: scene)
+            } else {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "info.circle")
+                    Text(model.touchID ? "地球键和触控 ID 由系统管理。" : "地球键和锁定键由系统管理。")
+                        .fixedSize(horizontal: false, vertical: true)
+                }.font(.system(size: 12)).foregroundColor(.low)
+            }
         }.padding(.horizontal, sideInset).padding(.bottom, 18)
     }
 

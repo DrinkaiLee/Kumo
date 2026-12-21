@@ -5,6 +5,7 @@ import CoreText
 /// the SVG has the same spacing as the app, even on a machine without SF fonts.
 enum KeyLegend {
     static func path(for key: KeyboardKey) -> CGPath {
+        if key.lowProfile != nil { return apple(key) }
         let glyphs = CGMutablePath()
         func text(_ word: String, _ size: CGFloat, x: CGFloat = 0, y: CGFloat = 0,
                   maxWidth: CGFloat = 11, weight: NSFont.Weight = .medium) {

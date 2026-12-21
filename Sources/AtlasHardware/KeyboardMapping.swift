@@ -31,6 +31,21 @@ struct KeyboardIdentity {
         return true
     }
 
+    // Some third-party keyboards spoof the Apple VID. Require a known PID
+    // and corroborating branding. Never use the chosen preview as HID input.
+    var magicModel: MagicKeyboardModel? {
+        guard !builtIn, !virtual, !eligible, [0x05ac, 0x004c].contains(vendor),
+            maker.localizedCaseInsensitiveContains("Apple") || name.localizedCaseInsensitiveContains("Magic Keyboard")
+                || name.contains("妙控键盘") else { return nil }
+        switch product {
+        case 0x0267, 0x029c, 0x0320: return .compact
+        case 0x029a, 0x0321: return .compactTouch
+        case 0x026c: return .numeric
+        case 0x029f, 0x0322: return .numericTouch
+        default: return nil
+        }
+    }
+
     var modelID: String { "\(vendor):\(product):\(maker.lowercased()):\(name.lowercased())" }
     var label: String {
         if maker.isEmpty || name.localizedCaseInsensitiveContains(maker) { return name }
@@ -66,6 +81,10 @@ enum KeyboardMapping {
     }
 }
 
+package enum MagicKeyboardModel: Hashable {
+    case compact, compactTouch, numeric, numericTouch
+}
+
 package struct KeyboardResult: Equatable {
     package enum Status: Equatable {
         case applied, preview, skipped, conflict, failed, restoreFailed, waiting
@@ -82,6 +101,7 @@ package final class KeyboardMapper {
     private let journalKey = "Kumo.keyboard.owned.v1"
     private let boot: String
     private var owned: Set<String>
+    package private(set) var magicKeyboards = Set<MagicKeyboardModel>()
     private var denied = Set<UInt64>()
 
     package init(defaults: UserDefaults) {
@@ -99,14 +119,19 @@ package final class KeyboardMapper {
     package func refresh(enabled: Bool, exceptions: Set<String>, preview: Bool,
                          retry: Bool = false, modifiersHeld: Bool = false) -> [KeyboardResult]? {
         if retry { denied.removeAll() }
-        if !enabled && owned.isEmpty { return [] }
+        magicKeyboards.removeAll(keepingCapacity: true)
         let system = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
         guard let services = IOHIDEventSystemClientCopyServices(system) as? [IOHIDServiceClient] else { return nil }
         let before = owned
         var present = Set<String>()
         var results = [KeyboardResult]()
         for service in services where IOHIDServiceClientConformsTo(service, 1, 6) != 0 {
-            guard let port = KeyboardPort(service), port.identity.eligible else { continue }
+            guard let port = KeyboardPort(service) else { continue }
+            if let magic = port.identity.magicModel {
+                magicKeyboards.insert(magic)
+                continue
+            }
+            guard port.identity.eligible, enabled || !owned.isEmpty else { continue }
             let token = boot + String(port.id)
             present.insert(token)
             let selected = enabled && !exceptions.contains(port.identity.modelID)

@@ -21,11 +21,12 @@ struct KeyboardGlyphs {
     static let bindingInk: Float = 9
     private static let tile = 128
     private static let columns = 16
+    private static let rows = 9
 
-    init?(device: MTLDevice) {
+    init?(device: MTLDevice, apple: AppleKeyboard? = nil) {
         let tile = Self.tile
         let width = Self.columns * tile
-        let height = 8 * tile
+        let height = Self.rows * tile
         guard
             let context = CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
@@ -65,12 +66,12 @@ struct KeyboardGlyphs {
             context.fillPath()
             context.restoreGState()
         }
-        for key in KeyboardLayout.standard.keys {
+        for key in apple?.keys ?? KeyboardLayout.standard.keys {
             add(KeyLegend.path(for: key), origin: key.labelCenter, slope: key.pitch, ink: .control, legend: key.id)
             add(key.capSurface, origin: key.labelCenter, slope: key.pitch, ink: .control, key: key.id)
             add(key.bindingMark, origin: key.labelCenter, slope: key.pitch, ink: .control, key: key.id)
         }
-        for led in KeyboardLayout.standard.indicators {
+        for led in apple == nil ? KeyboardLayout.standard.indicators : [] {
             let center = Point3(led.center.x, led.center.y, KeyboardLayout.deck(at: led.center.y) + 0.06)
             let w = led.width - 0.9
             let h = led.height - 0.9
@@ -82,7 +83,7 @@ struct KeyboardGlyphs {
                 KeyLegend.lettering(led.label, 3.72, y: 6.65, maxWidth: 21.5, weight: .medium),
                 origin: center, slope: KeyboardLayout.slope, ink: .seam, bezel: true)
         }
-        guard count <= Self.columns * 8 else { return nil }
+        guard count <= Self.columns * Self.rows else { return nil }
         self.marks = marks
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
@@ -108,7 +109,7 @@ struct KeyboardGlyphs {
             let points = quad.corners.map { SIMD4<Float>(SIMD3<Float>(projection.project($0 + shift)), 1) }
             for corner in [0, 1, 2, 2, 1, 3] {
                 let x = Float(index % Self.columns + corner % 2) / Float(Self.columns)
-                let y = Float(index / Self.columns + corner / 2) / 8
+                let y = Float(index / Self.columns + corner / 2) / Float(Self.rows)
                 result.append(Vertex(point: points[corner], uv: SIMD4(x, 1 - y, ink, alpha)))
             }
         }

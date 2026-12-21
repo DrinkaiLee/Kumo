@@ -10,23 +10,29 @@ struct KeyboardIndex {
         let keys: [KeyboardBindingKey]
     }
 
-    static let groups: [Group] = {
+    static let standard = KeyboardIndex(keys: KeyboardLayout.standard.keys)
+    let groups: [Group]
+    let keys: [KeyboardBindingKey]
+    func key(_ id: String) -> KeyboardBindingKey? { keys.first { $0.id == id } }
+    init(keys: [KeyboardKey]) {
         let labels: [(KeyboardKey.Cluster, String, String)] = [
             (.typing, "主键区", "keyboard"), (.function, "功能键", "fn"),
             (.navigation, "导航键", "arrow.up.to.line"), (.arrows, "方向键", "arrow.up.and.down.and.arrow.left.and.right"),
             (.keypad, "数字键盘", "number"),
         ]
-        let layout = Dictionary(grouping: KeyboardLayout.standard.keys, by: \.cluster)
-        return labels.map { cluster, title, icon in
+        let layout = Dictionary(grouping: keys, by: \.cluster)
+        groups = labels.map { cluster, title, icon in
             Group(
                 id: cluster, title: title, icon: icon,
-                keys: (layout[cluster] ?? []).compactMap { KeyboardBindingKey($0.id) })
-        }
-    }()
-    static let keys = groups.flatMap(\.keys)
+                keys: (layout[cluster] ?? []).compactMap { KeyboardBindingKey($0.id, on: $0) })
+        }.filter { !$0.keys.isEmpty }
+        self.keys = groups.flatMap(\.keys)
+    }
 
-    static func matches(_ query: String) -> [KeyboardBindingKey] {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    func matches(_ query: String) -> [KeyboardBindingKey] {
+        let raw = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let aliases = ["⌘":"command", "cmd":"command", "⌥":"option", "⌃":"ctrl", "回车":"enter", "⇧":"shift"]
+        let text = aliases[raw] ?? raw
         if text.isEmpty { return keys }
         return keys.filter { key in
             let name = key.title.lowercased()

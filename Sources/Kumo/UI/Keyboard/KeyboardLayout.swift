@@ -8,6 +8,13 @@ struct KeyboardKey: Codable {
     let cluster: Cluster
     let x, y, width, height: Double
 
+    struct LowProfile: Codable {
+        let origin: Point3
+        let slope, pitchX, pitchY: Double
+    }
+    var lowProfile: LowProfile?
+    var mmWidth: Double { width * (lowProfile?.pitchX ?? KeyboardLayout.unit) }
+    var mmHeight: Double { height * (lowProfile?.pitchY ?? KeyboardLayout.unit) }
     var bounds: CGRect { CGRect(x: x, y: y, width: width, height: height) }
     var row: Int { y == 0 ? 0 : Int(y) }
 }

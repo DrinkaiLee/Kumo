@@ -57,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             state.input.preparePreview(defaults: .standard)
             state.input.keyboard.start(preview: true)
         }
+        if options.output == nil, let local = KeyboardVariant.local { state.keyboardView.select(local) }
         if options.output == nil, options.value("--workspace") == "keyboard" {
             options.selectKeyboard(in: state)
             if let pose = options.value("--pose"),

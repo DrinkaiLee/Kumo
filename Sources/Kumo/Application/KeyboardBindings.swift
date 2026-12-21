@@ -16,6 +16,7 @@ struct KeyboardBindingKey: Identifiable {
     static let codes: [String: UInt16] = [
         "Esc": 53, "F1": 122, "F2": 120, "F3": 99, "F4": 118, "F5": 96, "F6": 97,
         "F7": 98, "F8": 100, "F9": 101, "F10": 109, "F11": 103, "F12": 111,
+        "F16": 106, "F17": 64, "F18": 79, "F19": 80, "PadEqual": 81,
         "PrintScreen": 105, "ScrollLock": 107, "Pause": 113,
         "Backquote": 50, "Digit1": 18, "Digit2": 19, "Digit3": 20, "Digit4": 21, "Digit5": 23,
         "Digit6": 22, "Digit7": 26, "Digit8": 28, "Digit9": 25, "Digit0": 29, "Minus": 27,
@@ -33,18 +34,24 @@ struct KeyboardBindingKey: Identifiable {
         "Pad1": 83, "Pad2": 84, "Pad3": 85, "Pad0": 82, "PadDecimal": 65, "PadEnter": 76,
     ]
 
-    init?(_ id: String) {
-        guard let code = Self.codes[id], let key = KeyboardLayout.standard.keys.first(where: { $0.id == id })
-        else { return nil }
+    private static let catalog = Dictionary(uniqueKeysWithValues: KeyboardLayout.standard.keys.map { ($0.id, $0) })
+    init?(_ id: String, on cap: KeyboardKey? = nil) {
+        guard let code = Self.codes[id] else { return nil }
+        let key = cap ?? Self.catalog[id]
         self.id = id
         self.code = code
         switch id {
         case "Space": title = "空格"
-        case "PrintScreen": title = "PrtSc / F13"
-        case "ScrollLock": title = "ScrLk / F14"
-        case "Pause": title = "Pause / F15"
-        case "NumLock": title = "Num / Clear"
+        case "PrintScreen": title = cap?.lowProfile == nil ? "PrtSc / F13" : "F13"
+        case "ScrollLock": title = cap?.lowProfile == nil ? "ScrLk / F14" : "F14"
+        case "Pause": title = cap?.lowProfile == nil ? "Pause / F15" : "F15"
+        case "NumLock": title = cap?.lowProfile == nil ? "Num / Clear" : "Clear"
+        case "PadEqual": title = "数字键盘 ="
+        case "Delete" where cap?.lowProfile != nil: title = "向前删除 ⌦"
+        case "Backspace" where cap?.lowProfile != nil: title = "Delete ⌫"
+        case "F16", "F17", "F18", "F19": title = id
         default:
+            guard let key else { return nil }
             if KeyCode.modifierKeys.contains(code) {
                 title = (id.hasSuffix("Left") ? "左 " : "右 ") + AtlasBindingLabel.keyboard(code)
             } else {

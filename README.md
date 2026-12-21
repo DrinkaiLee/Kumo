@@ -4,7 +4,7 @@
 
 Kumo 是一款 macOS 鼠标与键盘工具。点按三维模型上的按键即可修改映射。你还可以查看鼠标电量和 DPI，为不同应用调整滚轮手感，或展开机械键盘，试听线性轴与段落轴。
 
-[下载 Kumo v1.5.0 · Apple 芯片](https://github.com/DrinkaiLee/Kumo/releases/download/v1.5.0/Kumo-v1.5.0-macOS-arm64.zip) · [红轴与茶轴试听（MP4）](https://github.com/DrinkaiLee/Kumo/releases/download/v1.4.0/Kumo-MX.mp4) · [键盘操作](#键盘) · [机型格式](Skills/kumo-add-mouse/references/format.md) · [非商用许可](#许可与致谢)
+[下载 Kumo v1.6.0 · Apple 芯片](https://github.com/DrinkaiLee/Kumo/releases/download/v1.6.0/Kumo-v1.6.0-macOS-arm64.zip) · [红轴与茶轴试听（MP4）](https://github.com/DrinkaiLee/Kumo/releases/download/v1.4.0/Kumo-MX.mp4) · [键盘操作](#键盘) · [机型格式](Skills/kumo-add-mouse/references/format.md) · [非商用许可](#许可与致谢)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Previews/Kumo-Dark.png">
@@ -102,21 +102,39 @@ Kumo 是一款 macOS 鼠标与键盘工具。点按三维模型上的按键即�
 
 ## 键盘
 
-![键盘映射与机械轴试听](Previews/Keyboard.png)
+![MacBook Air 内置键盘与按键映射](Previews/Keyboard-Air.png)
 
-[查看七层结构](Previews/Keyboard-Stack.png) · [单轴拆解](Previews/Switch.png)
+点顶部「键盘」，再选「MacBook 内置键盘」或「外接键盘」。点机型名称旁的下箭头切换具体型号。两组分别记住本次会话选中的模型。机型旁的「本机」和「已连接」表示识别结果，「预览」表示可查看的模型。手动选择模型不会连接设备或更改修饰键。
 
-点窗口顶部的「键盘」可查看 ANSI 104 键通用模型。拖动旋转，按住 Shift 拖动平移，滚轮或双指捏合缩放。双击或按 ⌘0 复位，⌘L 切换键帽字符。按住 ⌥ 再点图中的 Num、Caps Lock 和 ScrLk 可预览右上方三盏灯，灯光仅作演示，不会改变系统状态。
+| 类型 | 可选机型 | 主要差异 |
+| --- | --- | --- |
+| MacBook Air | 13、15 英寸，另有 13 英寸 M1 版 | 键区与掌托比例、功能键高度 |
+| MacBook Pro | 13、14、16 英寸 | 13 英寸显示 Touch Bar，14 和 16 英寸显示整排功能键和两侧扬声器 |
+| MacBook Neo | 13 英寸 | 按锁定键版本绘制 |
+| 妙控键盘 | 紧凑版、带数字小键盘版，各有锁定键和触控 ID 版本 | 78 或 109 个键位，后者包括 F13 至 F19、导航区与数字区 |
+| 通用外接键盘 | 104 键机械键盘 | 支持轴体试听、分层和电路板视图 |
+
+[MacBook Pro 俯视图](Previews/Keyboard-Pro.png) · [仅查看键区](Previews/Keyboard-Keys.png) · [紧凑型妙控键盘](Previews/Keyboard-Magic.png) · [带数字小键盘的妙控键盘](Previews/Keyboard-Numeric.png) · [机械键盘](Previews/Keyboard.png)
+
+默认根据 [MacBook Air](https://support.apple.com/en-us/102869)、[MacBook Pro](https://support.apple.com/en-us/108052) 等机型标识选择内置键盘。外接妙控键盘结合厂商、名称和[产品编号](https://github.com/torvalds/linux/blob/master/drivers/hid/hid-ids.h)识别。设备未被识别时可手动选择最接近的机型。
+
+当前按美式 ANSI 配列建模，采用 Apple 公布的[机身尺寸](https://support.apple.com/en-us/126320)和[妙控键盘紧凑版](https://support.apple.com/en-us/121954)、[数字小键盘版](https://support.apple.com/en-us/121953)外形尺寸。键帽、触控板、扬声器孔及壳体细节为示意。点「掌托」可收起掌托和触控板，放大键区。地球键、锁定键和触控 ID 由系统管理，Touch Bar 仅作展示。左侧计数只包括可自定义键位。
+
+拖动旋转，按住 Shift 拖动平移，滚轮或双指捏合缩放。双击或按 ⌘0 复位，⌘L 切换键帽字符。使用 104 键机械键盘模型时，按住 ⌥ 再点图中的 Num、Caps Lock 和 ScrLk 可预览右上方三盏灯，灯光仅作演示，不会改变系统状态。
 
 ### 自定义按键
 
-在收起的「整机」视图点按键帽，选择动作、录制快捷键或指定打开目标，点「保存」后用实体键盘触发。录制只接收编辑窗口中的一次按键，按 Esc 取消。已设置的键帽带薄荷绿色底和短横标记，隐藏字符时仍可见。左侧「按键映射」可按名称搜索，也可展开按键分区。点「已自定义」中的键位可修改或恢复默认。若显示「待授权」，点它前往对应的系统设置，完成授权后 Kumo 会重新检查。
+点按键帽（机械键盘请先收起「整机」分层），选择动作、录制快捷键或指定打开目标，点「保存」后用实体键盘触发。录制只接收编辑窗口中的一次按键，按 Esc 取消。已设置的键帽带薄荷绿色底和短横标记，隐藏字符时仍可见。左侧「按键映射」可按名称搜索，也可展开按键分区。点「已自定义」中的键位可修改或恢复默认。若显示「待授权」，点它前往对应的系统设置，完成授权后 Kumo 会重新检查。
 
 正式版需要辅助功能与输入监控授权。同一套映射适用于 Mac 内置和外接键盘，按 macOS 实际收到的键位识别，独立于鼠标配置。单按普通键会替代原功能，配合 ⇧、⌃、⌥、⌘ 的组合键保留原用途。修饰键单独轻按松开时触发，Caps Lock 切换时附加动作。功能键和特殊按键能否触发取决于键盘固件和系统设置，例如 PrtSc、ScrLk、Pause 对应 F13、F14、F15。
 
 Kumo 在编辑按键、录入快捷键、操作应用内对话框或文本框以及系统安全输入期间暂停映射。未设置动作时不启动键盘映射监听。配置仅保存在本机，编辑预览版使用独立配置，不执行系统映射。
 
 ### 按压与试轴
+
+Apple 键盘使用短键程按压反馈。试听与机械结构菜单仅在「外接键盘 → 全尺寸机械键盘」下显示。
+
+[查看七层结构](Previews/Keyboard-Stack.png) · [单轴拆解](Previews/Switch.png)
 
 在「整机」或「轴体」页按住 ⌥ 点按不同键位，可以连续试轴。按住鼠标时键帽、轴芯和长键卫星轴一起下沉，松开后回弹。展开整机后可直接点按键帽和轴体试听。左侧「机械轴」可切换轴体，点「试听」可用同一个 A 键对比按下和回弹声。扬声器按钮可静音，设置会保留。
 
@@ -134,11 +152,9 @@ Kumo 在编辑按键、录入快捷键、操作应用内对话框或文本框以
 - **电路板** 显示对应的安装孔、焊盘、二极管、主控和接口。正面显示行走线，底面显示列走线。矩阵按 [QMK 扫描原理](https://docs.qmk.fm/how_a_matrix_works) 示意绘制，仅供结构观察，未做电气或生产验证。
 - **单轴拆解** 可旋转查看上盖、十字轴芯、复位弹簧、金属簧片、底座与引脚。切到立体视角后按 ⌘L 显示或隐藏标注。部件参考 [MX 机械轴结构](https://www.cherry.de/en-gb/company/news/cherry-blog/article/cherry-mx-switches-at-a-glance)，具体尺寸和间隔为通用示意。
 
-右上角的「Mac 模式」可查看外接键盘与修饰键设置，和「设置 → 键盘」中的选项共用同一份配置。
-
 ### 键盘 Mac 模式
 
-完整版默认开启「设置 → 键盘 → 键盘 Mac 模式」。连接非 Apple 的 USB 或蓝牙外接键盘后，Kumo 会分别交换左侧和右侧的 ⌥ Option 与 ⌘ Command。内置键盘、识别为 Apple 的外接键盘和已知的罗技游戏鼠标接收器保持原布局。此功能独立于「鼠标优化」，切换或拔掉鼠标不会改变键位。
+键盘页右上角的「Mac 模式」开关与「设置 → 键盘」同步，默认开启。点击圆形问号查看说明，点击标题不会改变开关。连接非 Apple 的 USB 或蓝牙外接键盘后，Kumo 会分别交换左侧和右侧的 ⌥ Option 与 ⌘ Command。内置键盘、识别为 Apple 的外接键盘和已知的罗技游戏鼠标接收器保持原布局。此功能独立于「鼠标优化」，切换或拔掉鼠标不会改变键位。
 
 部分第三方键盘也会报告 Apple 的厂商编号，Kumo 会结合制造商和产品名称识别。设备信息无法可靠反映键盘自身的 Mac 模式。如果键盘已经在硬件上交换了键位，请在设置中单独关闭该型号的开关，避免交换两次。此选择会保存在本机，同型号键盘下次连接时沿用。
 
@@ -243,6 +259,8 @@ app="./Kumo.app/Contents/MacOS/Kumo"
 ```
 
 `--check-receivers` 单独测试已连接设备的临时通知通道，立即关闭并比对前后快照。请先退出正在使用该通道的程序。此命令不会模拟按键，也不能替代逐键测试。
+
+键盘截图还可指定 `--keyboard air13`、`air15`、`airM1`、`pro13`、`pro14`、`pro16`、`neo`、`magic`、`magicTouch`、`numeric`、`numericTouch` 或 `mechanical`。搭配 `--keys-only` 可隐藏掌托。
 
 `--check-interface` 在离屏窗口检查原生分页、边栏收放、视口复用和设置返回。用 `--snapshot` 生成预览时可加 `--hide-sidebar` 隐藏边栏，`--workspace keyboard` 切换到键盘，`--panel settings --section library` 查看机型库。
 

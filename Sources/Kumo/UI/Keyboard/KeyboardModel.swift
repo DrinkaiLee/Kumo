@@ -5,17 +5,18 @@ struct KeyDepression: Equatable {
     let id: String
     let amount: Double
     let reducedMotion: Bool
-    var offset: Point3 { Point3(0, 0, reducedMotion ? 0 : -3.6 * amount) }
+    var travel: Double = 3.6
+    var offset: Point3 { Point3(0, 0, reducedMotion ? 0 : -travel * amount) }
 }
 
 extension KeyboardKey {
     var center: SIMD2<Double> {
         SIMD2(bounds.midX - KeyboardLayout.columns / 2, bounds.midY - KeyboardLayout.rows / 2) * KeyboardLayout.unit
     }
-    var pitch: Double { height > 1 ? -0.072 : [0.055, 0.04, -0.012, -0.07, -0.145, -0.19][row] }
+    var pitch: Double { lowProfile?.slope ?? (height > 1 ? -0.072 : [0.055, 0.04, -0.012, -0.07, -0.145, -0.19][row]) }
     var capHeight: Double { [13.5, 13.2, 12.2, 11.7, 12.0, 12.6][row] }
     var labelCenter: Point3 {
-        Point3(center.x, center.y - 0.4, KeyboardLayout.deck(at: center.y) + capHeight)
+        lowProfile?.origin ?? Point3(center.x, center.y - 0.4, KeyboardLayout.deck(at: center.y) + capHeight)
     }
 }
 

@@ -44,13 +44,23 @@ struct AtlasWindow: View {
             }
         case .device(.keyboard):
             DeviceSplit(nav: nav, device: .keyboard, state: s) {
-                KeyboardAssignments(bindings: s.input.keyboardBindings, scene: s.keyboardView)
+                KeyboardSidebar(bindings: s.input.keyboardBindings, scene: s.keyboardView)
             } canvas: {
-                KeyboardWorkspace(scene: s.keyboardView, bindings: s.input.keyboardBindings, nav: s.workspaceNavigation)
+                KeyboardWorkspace(scene: s.keyboardView, bindings: s.input.keyboardBindings, nav: s.workspaceNavigation, mode: s.input.keyboard)
             }
         case .settings:
             PreferencesView(s: s, nav: nav, input: s.input)
         }
+    }
+}
+
+private struct KeyboardSidebar: View {
+    let bindings: KeyboardBindings
+    @ObservedObject var scene: KeyboardScene
+    var body: some View {
+        KeyboardAssignments(bindings: bindings, scene: scene, index: scene.index, model: scene.variant)
+            .id(scene.variant).transition(.opacity)
+            .animation(.easeOut(duration: 0.16), value: scene.variant)
     }
 }
 

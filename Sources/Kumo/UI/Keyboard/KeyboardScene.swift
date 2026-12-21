@@ -17,8 +17,49 @@ final class KeyboardScene: ObservableObject {
     @Published private(set) var ready = false
     private var preparing = false
 
+    @Published private(set) var apple: AppleKeyboard?
+    private(set) var palmRest = true
+    private(set) var index = KeyboardIndex.standard
+    private var notebook = KeyboardVariant.local ?? .air13
+    private var external: KeyboardVariant?
+
+    var variant: KeyboardVariant { apple?.variant ?? .mechanical }
+    // On desktop Macs, follow the first recognised Magic Keyboard until the user
+    // deliberately picks a board. A preview must never modify the HID selection.
+    func followExternal(_ detected: [KeyboardVariant]) {
+        guard KeyboardVariant.local == nil, external == nil, !variant.laptop else { return }
+        select(detected.first ?? .mechanical)
+        external = nil
+    }
+
+    func switchFamily(laptop: Bool, detected: [KeyboardVariant]) {
+        guard laptop != variant.laptop else { return }
+        select(laptop ? notebook : (external ?? detected.first ?? .mechanical))
+    }
+
+    func select(_ model: KeyboardVariant) {
+        if model.laptop { notebook = model } else { external = model }
+        guard model != variant else { return }
+        if expanded { toggleExpansion() }
+        show(.assembled)
+        scrubPose = nil
+        orbit = .keyboard(orbit.pose ?? .iso)
+        let board = model == .mechanical ? nil : AppleKeyboard(model, palmRest: palmRest)
+        index = board.map { KeyboardIndex(keys: $0.keys) } ?? .standard
+        apple = board
+    }
+
+    func togglePalmRest() {
+        guard variant.laptop else { return }
+        palmRest.toggle()
+        scrubPose = nil
+        orbit.zoom = 1
+        orbit.pan = .zero
+        apple = AppleKeyboard(variant, palmRest: palmRest)
+    }
+
     var pose: Pose? { scrubPose ?? orbit.pose }
-    var model: Shell { layer.model(for: kind) }
+    var model: Shell { apple?.shell ?? layer.model(for: kind) }
     private func preset(_ pose: Pose) -> Orbit {
         expanded && pose == .iso ? KeyboardStack.presentation : layer.orbit(pose)
     }
@@ -28,7 +69,7 @@ final class KeyboardScene: ObservableObject {
     }
 
     func toggleExpansion() {
-        guard layer == .assembled else { return }
+        guard apple == nil, layer == .assembled else { return }
         scrubPose = nil
         if expanded {
             orbit = closedOrbit
@@ -40,7 +81,7 @@ final class KeyboardScene: ObservableObject {
     }
 
     func show(_ next: KeyboardLayer) {
-        guard next != layer else { return }
+        guard apple == nil, next != layer else { return }
         if expanded { toggleExpansion() }
         scrubPose = nil
         if next == .exploded {
@@ -79,7 +120,7 @@ final class KeyboardScene: ObservableObject {
     }
 
     func toggleLight(for id: String) {
-        guard KeyboardLayout.standard.indicators.contains(where: { $0.key == id }) else { return }
+        guard apple == nil, KeyboardLayout.standard.indicators.contains(where: { $0.key == id }) else { return }
         if !lights.insert(id).inserted { lights.remove(id) }
     }
 }
