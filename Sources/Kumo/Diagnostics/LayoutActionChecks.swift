@@ -150,9 +150,20 @@ func checkLayoutFeedbackAndEditor() {
     let state = AtlasState()
     let input = state.input
     input.preparePreview(defaults: defaults)
+    state.apply([])
+    precondition(state.device == nil && state.devices.isEmpty && state.linkName == "未连接")
+    state.showModel("g304")
+    precondition(state.canEdit && !state.canTest && !state.supportsReceiverStatus)
+    precondition(state.device == nil && state.devices.isEmpty && state.linkName == "机型预览")
+    state.showModel("g502")
+    precondition(state.preview == "g502" && state.lastResolution == nil && state.lastProfile == nil)
+    state.showModel(nil)
+    precondition(input.device == nil && !state.canEdit && !state.canTest && state.preview == nil)
     state.apply(devices)
+    precondition(state.lastResolution == nil && state.lastProfile == nil)
+    print("PASS optional editor models never imply connected hardware or simulated DPI")
     precondition(MouseLibrary.userDirectory(preview: true) != MouseLibrary.userDirectory(preview: false))
-    state.tab = .preferences
+    state.openSettings(.mouse)
     input.value(\.enabled).wrappedValue = false
     input.value(\.allowlist).wrappedValue = true
     state.showModel("g502")

@@ -2,18 +2,11 @@ import AppKit
 import AtlasCore
 import AtlasHardware
 
-final class PanelNavigation: ObservableObject {
-    @Published var current = WorkspaceTab.layout
-}
-
-enum DeviceWorkspace: String, CaseIterable {
-    case keyboard = "键盘"
-    case mouse = "鼠标"
-}
-
-/// Changing the visible page should not invalidate the mouse inspector.
-final class WorkspaceNavigation: ObservableObject {
-    @Published fileprivate(set) var current = DeviceWorkspace.mouse
+/// Orbit changes can arrive at display rate. Only the viewport and camera
+/// strip should redraw, not the device menus or the list of button assignments.
+final class MouseCamera: ObservableObject {
+    @Published var orbit = Orbit()
+    @Published var scrubPose: Pose?
 }
 
 final class AtlasState: ObservableObject {
@@ -21,36 +14,6 @@ final class AtlasState: ObservableObject {
     let navigation = PanelNavigation()
     let keyboardView = KeyboardScene()
     let workspaceNavigation = WorkspaceNavigation()
-    var workspace: DeviceWorkspace { workspaceNavigation.current }
-
-    func selectWorkspace(_ next: DeviceWorkspace) {
-        guard next != workspace else { return }
-        // Leave the active mouse and its driver running, but never capture a
-        // test press or shortcut from the keyboard workspace.
-        if next == .keyboard {
-            stopTesting()
-            AtlasBindingsRecorder.Coordinator.cancelActive()
-            input.closeEditor()
-            hover = nil
-            if locatedKey != nil { locatedKey = nil }
-            if scrubPose != nil { scrubPose = nil }
-            if info { info = false }
-        } else if keyboardView.scrubPose != nil {
-            keyboardView.scrubPose = nil
-        }
-        workspaceNavigation.current = next
-    }
-
-    var tab: WorkspaceTab {
-        get { navigation.current }
-        set {
-            guard newValue != navigation.current else { return }
-            stopTesting()
-            if hover != nil { hover = nil }
-            if locatedKey != nil { locatedKey = nil }
-            navigation.current = newValue
-        }
-    }
     let library: MouseLibrary
     init(library: MouseLibrary = MouseLibrary()) {
         self.library = library
@@ -79,12 +42,9 @@ final class AtlasState: ObservableObject {
         orbit = Orbit()
     }
     func showModel(_ model: String?) {
-        selectWorkspace(.mouse)
-        // Both built-in mice are editable in the preview. Opening one via
-        // Settings must use the same device as the header switcher.
-        if input.editingPreview, let model, let sample = devices.first(where: { library.match($0)?.id == model }) {
-            if sample != device || preview != nil { switchDevice(sample) }
-            tab = .layout
+        openMouseLayout()
+        if input.editingPreview, let model, let connected = devices.first(where: { library.match($0)?.id == model }) {
+            if connected != device || preview != nil { switchDevice(connected) }
             return
         }
         stopTesting(resume: false)
@@ -93,14 +53,18 @@ final class AtlasState: ObservableObject {
         preview = model
         let candidate = model.flatMap { library.definition($0) } ?? device.flatMap { library.match($0) }
         display(candidate)
+        // A manually selected mock profile belongs only to the isolated
+        // editor. Never add it to the discovered hardware or receiver list.
+        if input.editingPreview {
+            let profile = model.flatMap { LaunchOptions.sampleDevices($0).first }
+            input.select(model == nil ? device : profile, available: devices)
+        }
         resumeHardware()
-        tab = .layout
     }
     func activateImported(_ id: String) {
-        selectWorkspace(.mouse)
+        openMouseLayout()
         if let current = devices.first(where: { library.match($0)?.id == id }) {
             switchDevice(current)
-            tab = .layout
         } else {
             showModel(id)
         }
@@ -154,7 +118,9 @@ final class AtlasState: ObservableObject {
             guard let self, self.device?.id == device.id, !self.showingPreview else { return }
             self.sample(dpi, slot)
         }
-        hardware.start(registryID: device.id, vendorID: device.vendorID, productID: device.productID, testing: testing && foreground)
+        hardware.start(
+            registryID: device.id, vendorID: device.vendorID, productID: device.productID,
+            testing: testing && foreground)
     }
     @Published var feedback: String?
     @Published var unknown: String?
@@ -222,9 +188,16 @@ final class AtlasState: ObservableObject {
     @Published var device: DetectedMouse?
     @Published var devices: [DetectedMouse] = []
     @Published var scanning = true
-    @Published var orbit = Orbit()
+    let camera = MouseCamera()
+    var orbit: Orbit {
+        get { camera.orbit }
+        set { if camera.orbit != newValue { camera.orbit = newValue } }
+    }
+    var scrubPose: Pose? {
+        get { camera.scrubPose }
+        set { if camera.scrubPose != newValue { camera.scrubPose = newValue } }
+    }
     // A temporary view changes neither manual rotation nor the saved zoom and pan.
-    @Published var scrubPose: Pose?
     var displayOrbit: Orbit {
         guard let scrubPose, scrubPose != orbit.pose else { return orbit }
         var preview = Orbit()
@@ -250,6 +223,7 @@ final class AtlasState: ObservableObject {
     @Published var seen: Set<String> = []
     var gaming: Bool { definition != nil }
     var canTest: Bool { device != nil && preview == nil }
+    var canEdit: Bool { canTest || (input.editingPreview && preview != nil && input.device != nil) }
     var canRequestInput: Bool { !ButtonProbe.inputMonitoringGranted }
     func allowDirectInput() {
         guard input.runningSession else { return }
@@ -281,7 +255,7 @@ final class AtlasState: ObservableObject {
         if let definition {
             if preview == nil {
                 let hardware = [
-                    lastBattery?.caption, lastResolution.map { "\($0) DPI" }, lastProfile.map { "板载配置 \($0)" }
+                    lastBattery?.caption, lastResolution.map { "\($0) DPI" }, lastProfile.map { "板载配置 \($0)" },
                 ].compactMap { $0 }
                 if !hardware.isEmpty {
                     let keys = definition.controls.filter {
@@ -301,9 +275,11 @@ final class AtlasState: ObservableObject {
         return d.transport
     }
     func begin() {
-        interactive = true
+        // Both apps observe hot-plug events. Only the production app may
+        // take control of hardware or start the global input services.
+        interactive = !input.editingPreview
         library.loadUserModels()
-        input.begin()
+        if interactive { input.begin() }
         statusVisible = true
         foreground = NSApp.isActive
         discovery.onChange = { [weak self] devices in self?.apply(devices) }
@@ -337,7 +313,6 @@ final class AtlasState: ObservableObject {
         preview = nil
         display(next.flatMap { library.match($0) })
         input.select(next, available: devices)
-        if input.editingPreview && supportsReceiverStatus { sample(1600, 1) }
         resumeHardware()
     }
     func refresh() {
@@ -369,8 +344,11 @@ final class AtlasState: ObservableObject {
         switch workspace {
         case .mouse: labels.toggle()
         case .keyboard:
-            if keyboardView.layer == .exploded { keyboardView.notes.toggle() }
-            else if keyboardView.layer == .assembled { keyboardView.labels.toggle() }
+            if keyboardView.layer == .exploded {
+                keyboardView.notes.toggle()
+            } else if keyboardView.layer == .assembled {
+                keyboardView.labels.toggle()
+            }
         }
     }
     func zoom(_ factor: Double) { orbit.zoom = clamp(orbit.zoom * factor, 0.45, 3.5) }
@@ -429,7 +407,9 @@ final class AtlasState: ObservableObject {
         unknown = nil
     }
     func startTesting() {
-        guard workspace == .mouse, let device, canTest else { return }
+        guard workspaceNavigation.screen == .device(.mouse), workspaceNavigation.sidebarVisible,
+            tab == .layout, let device, canTest
+        else { return }
         hover = nil
         locatedKey = nil
         lastEvent = nil

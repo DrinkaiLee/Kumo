@@ -9,7 +9,7 @@ final class LaunchReveal: NSView {
     private let line = CAShapeLayer()
     private let start = CACurrentMediaTime()
     private var playing = false
-    private static let halfLine: CGFloat = 74
+    private static let halfLine = WirePerimeter.halfLine
 
     static func mount(_ host: NSView, in window: NSWindow, state: AtlasState) -> LaunchReveal? {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -42,7 +42,7 @@ final class LaunchReveal: NSView {
         guard let layer else { return }
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         layer.zPosition = 1
-        layer.backgroundColor = NSColor(rgb: dark ? 0x171B22 : 0xF1F4F9).cgColor
+        layer.backgroundColor = NSColor.workspaceBase(dark: dark).cgColor
         line.strokeColor = NSColor(rgb: dark ? 0x69C6FF : 0x0063C6).cgColor
         line.lineCap = .round
         line.lineJoin = .round
@@ -81,20 +81,11 @@ final class LaunchReveal: NSView {
     /// Flatten the perimeter itself into the initial line. Equal point counts
     /// let Core Animation unfold it without a jump or a substitute mouse icon.
     private func play(frame: Frame, image: CGImage, target: CGRect) {
-        guard let layer, let edge = frame.outlines().max(by: { $0.count < $1.count }) else {
+        guard let layer, let perimeter = WirePerimeter(frame, size: target.size) else {
             fadeOut()
             return
         }
-        let shape = CGMutablePath()
-        shape.addLines(between: edge)
-        let box = shape.boundingBox
-        guard box.width > 1, box.height > 1 else { fadeOut(); return }
         playing = true
-        let flat = CGMutablePath()
-        flat.addLines(between: edge.map {
-            CGPoint(x: target.width / 2 + ($0.x - box.midX) * 2 * Self.halfLine / box.width,
-                    y: target.height / 2)
-        })
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let group = CALayer()
@@ -118,7 +109,7 @@ final class LaunchReveal: NSView {
 
         line.removeFromSuperlayer()
         line.frame = group.bounds
-        line.path = shape
+        line.path = perimeter.shape
         line.opacity = 0
         group.addSublayer(line)
         let origin = layer.convertTime(CACurrentMediaTime(), from: nil)
@@ -132,7 +123,7 @@ final class LaunchReveal: NSView {
             animation.fillMode = .backwards
             item.add(animation, forKey: key)
         }
-        tween(line, "path", flat, shape, 0, 0.72)
+        tween(line, "path", perimeter.line, perimeter.shape, 0, 0.72)
         tween(mask, "position.x", 0, target.width, 0.60, 0.78)
         tween(line, "opacity", 1, 0, 0.95, 0.44)
         tween(group, "position", CGPoint(x: bounds.midX, y: bounds.midY), group.position, 1.12, 0.62)

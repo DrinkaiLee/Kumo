@@ -119,10 +119,28 @@ final class MouseLibrary {
             }
         }
     }
+    private func cachedFile(_ id: String) -> ProfileFile? {
+        cache.object(forKey: id as NSString)?.file ?? recent.first { $0.definition.id == id }
+    }
+
+    /// A thumbnail request can outlive its row. Capture the immutable file
+    /// location on the main thread and never put an outdated import back in the cache.
+    @MainActor func previewShell(_ id: String) async -> Shell? {
+        guard definition(id) != nil else { return nil }
+        if let file = cachedFile(id) { return file.shell }
+        let url = location(id)
+        let builtin = isBuiltin(id)
+        let file = await Task.detached(priority: .utility) {
+            try? ProfileFile(data: ProfileFile.read(url), builtin: builtin)
+        }.value
+        guard let file, file.definition.id == id, !Task.isCancelled else { return nil }
+        if builtin { retainBuiltin(file) }
+        return file.shell
+    }
+
     func file(_ id: String) throws -> ProfileFile {
         guard definition(id) != nil else { throw ProfileError("未找到指定机型。") }
-        if let cached = cache.object(forKey: id as NSString) { return cached.file }
-        if let file = recent.first(where: { $0.definition.id == id }) { return file }
+        if let file = cachedFile(id) { return file }
         let file = try ProfileFile(data: ProfileFile.read(location(id)), builtin: isBuiltin(id))
         guard file.definition.id == id else { throw ProfileError("配置文件与机型不匹配。") }
         if isBuiltin(id) { retainBuiltin(file) }

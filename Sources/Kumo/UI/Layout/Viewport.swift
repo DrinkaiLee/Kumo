@@ -4,8 +4,12 @@ import SwiftUI
 
 struct CanvasBridge: NSViewRepresentable {
     @ObservedObject var state: AtlasState
-    func makeNSView(context: Context) -> WireSurface {
-        let surface = WireSurface(frame: .zero)
+    @ObservedObject var camera: MouseCamera
+    func makeNSView(context: Context) -> ModelStage {
+        let stage = ModelStage(frame: .zero)
+        stage.wantsLayer = true
+        let surface = stage.surface
+        surface.autoresizingMask = [.width, .height]
         surface.wantsLayer = true
         surface.layerContentsRedrawPolicy = .onSetNeedsDisplay
         let v = surface.viewport
@@ -15,10 +19,11 @@ struct CanvasBridge: NSViewRepresentable {
         v.state = state
         v.staticRendering = context.environment.staticRendering
         surface.addSubview(v)
-        return surface
+        stage.addSubview(surface)
+        return stage
     }
-    func updateNSView(_ view: WireSurface, context: Context) {
-        view.viewport.update(state, reduceMotion: context.environment.accessibilityReduceMotion)
+    func updateNSView(_ view: ModelStage, context: Context) {
+        view.surface.viewport.update(state, reduceMotion: context.environment.accessibilityReduceMotion)
     }
 }
 
@@ -46,6 +51,9 @@ final class ModelViewport: NSView {
     private var tags: [Tag] = []
     private var oldOrbit: Orbit?
     private var lastModel = -1
+    private var displayedID: String?
+    private var reduceMotion = false
+    private var stage: ModelStage? { superview?.superview as? ModelStage }
     private var lastStyle: WireStyle?
     private var lastFocus = Set<String>()
     private var lastDevices: [String] = []
@@ -60,6 +68,10 @@ final class ModelViewport: NSView {
     }
 
     func update(_ s: AtlasState, reduceMotion: Bool = false) {
+        self.reduceMotion = reduceMotion
+        if reduceMotion || s.testing || (lastModel == s.modelRevision && oldOrbit != s.displayOrbit) {
+            stage?.cancel()
+        }
         motion.set(s.displayOrbit, in: self,
                    animated: !staticRendering && !reduceMotion && !s.testing && lastModel == s.modelRevision)
         let changed =
@@ -109,8 +121,15 @@ final class ModelViewport: NSView {
     }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        stage?.cancel()
         needsLayout = true
         needsDisplay = true
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        if let state, state.isBuiltin, oldOrbit == Orbit(), let id = state.definition?.id, let lastStyle {
+            wires.prepareAlternate(id, style: lastStyle)
+        }
     }
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
@@ -125,6 +144,16 @@ final class ModelViewport: NSView {
         else { return }
         let orbit = motion.presented ?? s.displayOrbit
         let style = style(s)
+        let changedModel = lastModel != s.modelRevision && displayedID != s.definition?.id
+        let animate = changedModel && lastModel >= 0 && lastStyle?.size == style.size
+            && !staticRendering && !reduceMotion && !inLiveResize && !s.testing
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && window?.isVisible == true && inActiveWorkspace
+        let oldFrame = animate ? cache : nil
+        let oldImage = oldFrame.flatMap { frame in
+            surface.image ?? lastStyle.flatMap { WirePlate(style: $0, frame: frame)?.image }
+        }
+        displayedID = s.definition?.id
         if motion.running {
             if rendererRevision != s.modelRevision {
                 renderer?.hide()
@@ -145,18 +174,25 @@ final class ModelViewport: NSView {
         if accelerated { renderer?.hide(); accelerated = false }
         let id = s.isBuiltin && orbit == Orbit() && !inLiveResize && !staticRendering ? s.definition?.id : nil
         var plate = id.flatMap { wires.plate($0, style: style) }
-        if lastModel != s.modelRevision || oldOrbit != orbit || lastStyle != style || cache == nil {
+        if lastModel != s.modelRevision || oldOrbit != orbit
+            || lastStyle?.sharesGeometry(with: style) != true || cache == nil
+        {
             cache = plate?.frame ?? style.project(s.shell, view: orbit)
             lastModel = s.modelRevision
             oldOrbit = orbit
-            lastStyle = style
         }
+        lastStyle = style
         if !inLiveResize && !staticRendering { prepareOtherDevice(s, style: style) }
         if let id, plate == nil, let frame = cache, let fresh = WirePlate(style: style, frame: frame) {
             wires.insert(fresh, id: id)
             plate = fresh
         }
         surface.image = plate?.image
+        if let oldFrame, let oldImage, let cache {
+            stage?.swap(from: oldFrame, image: oldImage, to: cache, dark: style.dark)
+        } else if changedModel {
+            stage?.cancel()
+        }
         s.onOpeningFrame?(self)
     }
 
@@ -182,7 +218,7 @@ final class ModelViewport: NSView {
         draw.compass()
     }
     private func hit(_ point: CGPoint) -> String? {
-        guard !motion.running else { return nil }
+        guard !motion.running, stage?.switching != true else { return nil }
         for tag in tags {
             if tag.rect.insetBy(dx: -3, dy: -4).contains(point)
                 || hypot(tag.point.x - point.x, tag.point.y - point.y) < 7
@@ -204,6 +240,7 @@ final class ModelViewport: NSView {
         NSCursor.arrow.set()
     }
     override func mouseDown(with e: NSEvent) {
+        stage?.cancel()
         if state?.testClick(e) == true { return }
         lastPoint = local(e)
         downPoint = lastPoint
@@ -231,7 +268,7 @@ final class ModelViewport: NSView {
     override func mouseUp(with e: NSEvent) {
         if state?.testClick(e) == true { return }
         guard let s = state, !s.testing else { return }
-        if !dragging { s.locate(hit(local(e))) }
+        if !dragging { s.locateFromCanvas(hit(local(e))) }
         dragging = false
         mouseMoved(with: e)
     }

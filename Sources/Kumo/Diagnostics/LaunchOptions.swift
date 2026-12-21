@@ -88,8 +88,11 @@ struct LaunchOptions {
                 state.selectCamera(preset)
             }
             if arguments.contains("--panel"), let tab = value("--panel") {
-                state.tab = tab == "scroll" ? .scroll : (tab == "settings" ? .preferences : .layout)
+                if tab == "settings" {
+                    state.openSettings(value("--section").flatMap(SettingsSection.init(rawValue:)) ?? .general)
+                } else if tab == "scroll" { state.tab = .scroll }
             }
+            if arguments.contains("--hide-sidebar") { state.toggleSidebar() }
             if let id = value("--key") {
                 state.locate(id, fromList: true)
                 state.hover = id

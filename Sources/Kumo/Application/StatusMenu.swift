@@ -2,63 +2,56 @@ import AppKit
 
 /// The drawing is a monochrome alpha mask. AppKit chooses the foreground for
 /// the menu bar, including the highlighted state and display scale changes.
-private enum MenuMouse: CaseIterable {
+private enum MenuGlyph: CaseIterable {
     case active, paused, authorization
 
     func image() -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+        let image = NSImage(size: NSSize(width: 19, height: 18), flipped: true) { _ in
             NSColor.black.set()
-            // A slightly wider palm rest distinguishes the body from a capsule.
-            let shell = NSBezierPath()
-            shell.move(to: NSPoint(x: 9, y: 1.25))
-            shell.curve(
-                to: NSPoint(x: 14.55, y: 6.25),
-                controlPoint1: NSPoint(x: 12.35, y: 1.25),
-                controlPoint2: NSPoint(x: 14.3, y: 3.1))
-            shell.line(to: NSPoint(x: 14.95, y: 10.7))
-            shell.curve(
-                to: NSPoint(x: 9, y: 16.75),
-                controlPoint1: NSPoint(x: 15.25, y: 14.55),
-                controlPoint2: NSPoint(x: 12.9, y: 16.75))
-            shell.curve(
-                to: NSPoint(x: 3.05, y: 10.7),
-                controlPoint1: NSPoint(x: 5.1, y: 16.75),
-                controlPoint2: NSPoint(x: 2.75, y: 14.55))
-            shell.line(to: NSPoint(x: 3.45, y: 6.25))
-            shell.curve(
-                to: NSPoint(x: 9, y: 1.25),
-                controlPoint1: NSPoint(x: 3.7, y: 3.1),
-                controlPoint2: NSPoint(x: 5.65, y: 1.25))
-            shell.close()
-            shell.lineWidth = 1.5
-            shell.stroke()
-
-            let buttons = NSBezierPath()
-            buttons.move(to: NSPoint(x: 3.35, y: 8))
-            buttons.curve(
-                to: NSPoint(x: 14.65, y: 8),
-                controlPoint1: NSPoint(x: 6.6, y: 9.1),
-                controlPoint2: NSPoint(x: 11.4, y: 9.1))
-            buttons.move(to: NSPoint(x: 9, y: 1.75))
-            buttons.line(to: NSPoint(x: 9, y: 8.8))
-            buttons.lineWidth = 1.05
-            buttons.stroke()
+            // Leave the bezel open behind the mouse. This keeps both shapes
+            // legible without painting a white gap into the template mask.
+            let bezel = NSBezierPath()
+            bezel.lineCapStyle = .round
+            bezel.lineWidth = 1.45
+            bezel.move(to: NSPoint(x: 8, y: 13.4))
+            bezel.line(to: NSPoint(x: 3.1, y: 13.4))
+            bezel.curve(to: NSPoint(x: 1, y: 11.3),
+                        controlPoint1: NSPoint(x: 1.7, y: 13.4), controlPoint2: NSPoint(x: 1, y: 12.7))
+            bezel.line(to: NSPoint(x: 1, y: 4.7))
+            bezel.curve(to: NSPoint(x: 3.1, y: 2.6),
+                        controlPoint1: NSPoint(x: 1, y: 3.3), controlPoint2: NSPoint(x: 1.7, y: 2.6))
+            bezel.line(to: NSPoint(x: 11.8, y: 2.6))
+            bezel.curve(to: NSPoint(x: 13.9, y: 4.1),
+                        controlPoint1: NSPoint(x: 13, y: 2.6), controlPoint2: NSPoint(x: 13.6, y: 3))
+            bezel.stroke()
 
             func mark(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
-                let rect = NSRect(x: x, y: y, width: w, height: h)
-                NSBezierPath(roundedRect: rect, xRadius: w / 2, yRadius: w / 2).fill()
+                let radius = min(w, h) / 2
+                NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: h),
+                             xRadius: radius, yRadius: radius).fill()
             }
-            mark(7.75, 3.65, 2.5, 3.8)
             switch self {
             case .active:
-                break
+                for x: CGFloat in [3.3, 6.2, 9.1] { mark(x, 5.55, 1.65, 1.65) }
+                mark(3.3, 9.15, 5.05, 1.55)
             case .paused:
-                mark(6.75, 10.7, 1.55, 3.8)
-                mark(9.7, 10.7, 1.55, 3.8)
+                mark(3.9, 5.3, 1.65, 5.5)
+                mark(7.1, 5.3, 1.65, 5.5)
             case .authorization:
-                mark(8.2, 10.1, 1.6, 2.6)
-                mark(8.2, 13.55, 1.6, 1.6)
+                mark(5.45, 4.75, 1.75, 3.9)
+                mark(5.45, 9.55, 1.75, 1.75)
             }
+            NSGraphicsContext.saveGraphicsState()
+            let transform = NSAffineTransform()
+            transform.translateX(by: 14, yBy: 11.35)
+            transform.rotate(byDegrees: 14)
+            transform.concat()
+            let mouse = NSBezierPath(roundedRect: NSRect(x: -3.3, y: -5.05, width: 6.6, height: 10.1),
+                                     xRadius: 3.3, yRadius: 3.3)
+            mouse.lineWidth = 1.48
+            mouse.stroke()
+            mark(-0.73, -2.8, 1.46, 2.8)
+            NSGraphicsContext.restoreGraphicsState()
             return true
         }
         image.isTemplate = true
@@ -81,7 +74,7 @@ final class StatusMenu: NSObject {
     private lazy var rows = Rows(owner: self)
 
     private struct Presentation: Equatable {
-        let state: MenuMouse
+        let state: MenuGlyph
         let title: String
         let detail: String
         let actionTitle: String
@@ -100,7 +93,7 @@ final class StatusMenu: NSObject {
             if item?.isVisible == true { item?.isVisible = false }
             return
         }
-        let state: MenuMouse = requiresAuthorization ? .authorization : (enabled ? .active : .paused)
+        let state: MenuGlyph = requiresAuthorization ? .authorization : (enabled ? .active : .paused)
         let next = Presentation(
             state: state, title: title, detail: detail,
             actionTitle: actionTitle, actionEnabled: actionEnabled)
@@ -164,7 +157,7 @@ final class StatusMenu: NSObject {
             }
             status = add("", nil)
             device = add("", nil)
-            device.image = MenuMouse.active.image()
+            device.image = MenuGlyph.active.image()
             menu.addItem(.separator())
             _ = add("打开 Kumo", #selector(StatusMenu.show), "macwindow")
             toggle = add("", #selector(StatusMenu.toggle))

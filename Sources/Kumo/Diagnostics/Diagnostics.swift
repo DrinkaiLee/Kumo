@@ -93,6 +93,10 @@ enum Diagnostics {
             }
             exit(mice.allSatisfy(\.isUnresolvedReceiver) ? 2 : 0)
         }
+        if arguments.contains("--check-interface") {
+            checkHostedInterface()
+            exit(0)
+        }
         if arguments.contains("--check") {
             runChecks()
             exit(0)

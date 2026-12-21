@@ -56,18 +56,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if LaunchOptions.editablePreview && options.output == nil {
             state.input.preparePreview(defaults: .standard)
             state.input.keyboard.start(preview: true)
-            state.library.loadUserModels()
-            state.apply(LaunchOptions.sampleDevices())
         }
         if options.output == nil, options.value("--workspace") == "keyboard" {
             options.selectKeyboard(in: state)
             if let pose = options.value("--pose"),
-                let preset = Pose.allCases.first(where: { String(describing: $0) == pose }) {
+                let preset = Pose.allCases.first(where: { String(describing: $0) == pose })
+            {
                 state.keyboardView.choose(preset)
             }
         }
-        let host = NSHostingView(rootView: AtlasWindow(s: state)
-            .environment(\.staticRendering, options.output != nil))
+        let host = NSHostingView(
+            rootView: AtlasWindow(s: state)
+                .environment(\.staticRendering, options.output != nil))
         // The content already includes the transparent titlebar.
         host.sizingOptions = []
         if options.output == nil && state.workspace == .mouse {
@@ -87,7 +87,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Launch Services handles activation. The app may already have lost
         // focus while preparing its first view or restarting after a grant.
         window.makeKeyAndOrderFront(nil)
-        guard !state.input.editingPreview else { return }
         state.onCatalogChange = { [weak self] in self?.refreshModels() }
         state.begin()
         refreshModels()
@@ -166,10 +165,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func settings() {
         opening?.dismiss()
         showWindow()
-        state.selectWorkspace(.mouse)
-        state.stopTesting()
-        state.tab = .preferences
+        state.openSettings()
     }
+    @objc func toggleSidebar() { state.toggleSidebar() }
     @objc func reset() {
         state.selectCamera(.iso)
         state.locatedKey = nil
@@ -179,6 +177,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func stopTest() {
         if let opening, opening.superview != nil {
             opening.dismiss()
+            return
+        }
+        if state.workspaceNavigation.section != nil {
+            state.closeSettings()
             return
         }
         state.stopTesting()
@@ -215,6 +217,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc func viewChange(_ sender: NSMenuItem) { state.selectCamera(Pose.allCases[sender.tag]) }
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let settings = state.workspaceNavigation.section != nil
+        if item.action == #selector(stopTest) {
+            item.title = settings ? "返回设备" : "退出测试或清除定位"
+            return settings || state.workspace == .mouse
+        }
+        if item.action == #selector(toggleSidebar) {
+            item.title = state.workspaceNavigation.sidebarVisible ? "隐藏边栏" : "显示边栏"
+            return !settings
+        }
+        if settings
+            && [#selector(viewChange(_:)), #selector(reset), #selector(toggleTags), #selector(scan)].contains(where: {
+                $0 == item.action
+            })
+        {
+            return false
+        }
         let keyboard = state.workspace == .keyboard
         if item.action == #selector(viewChange(_:)) {
             let pose = Pose.allCases[item.tag]
@@ -225,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.title = keyboard && state.keyboardView.layer == .assembled ? "切换键帽字符" : "切换标注"
             return !keyboard || [.assembled, .exploded].contains(state.keyboardView.layer)
         }
-        if item.action == #selector(scan) || item.action == #selector(stopTest) { return !keyboard }
+        if item.action == #selector(scan) { return !keyboard }
         return true
     }
     private func addMenus() {
@@ -254,6 +272,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let view = menu("视图")
+        let sidebar = view.addItem(withTitle: "切换边栏", action: #selector(toggleSidebar), keyEquivalent: "s")
+        sidebar.keyEquivalentModifierMask = [.command, .control]
+        sidebar.target = self
         if !state.input.editingPreview {
             view.addItem(withTitle: "重新检测鼠标", action: #selector(scan), keyEquivalent: "r").target = self
         }

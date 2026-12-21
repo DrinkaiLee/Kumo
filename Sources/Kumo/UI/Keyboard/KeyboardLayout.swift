@@ -18,7 +18,12 @@ enum KeyboardLayout: Int {
     static let unit = 19.05
     static let columns = 22.5
     static let rows = 6.5
-    var keys: [KeyboardKey] {
+    // Keep the immutable key geometry and legends out of hit tests and row rendering.
+    private static let ansiKeys = Self.ansi104.makeKeys()
+    private static let extendedKeys = Self.extended108.makeKeys()
+    var keys: [KeyboardKey] { self == .ansi104 ? Self.ansiKeys : Self.extendedKeys }
+
+    private func makeKeys() -> [KeyboardKey] {
         var result = [KeyboardKey]()
         // Explicit IDs keep left/right modifiers and keypad digits distinct.
         func row(_ cluster: KeyboardKey.Cluster, _ y: Double, _ items: [String], x: Double = 0,

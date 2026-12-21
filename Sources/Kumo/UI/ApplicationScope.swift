@@ -40,14 +40,11 @@ struct ApplicationScope: View {
                     HStack(spacing: 8) {
                         Image(systemName: input.scope == nil ? "square.grid.2x2" : "app")
                         Text(input.scopeTitle).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 2)
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.sub)
-                    }
-                    .font(.system(size: 13, weight: .medium)).padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity).frame(height: 32).preferenceGroup(radius: 10)
+                    }.font(.system(size: 13, weight: .medium))
                 }
-                .panelMenu().accessibilityLabel("应用范围").accessibilityValue(input.scopeTitle)
+                .menuStyle(.borderlessButton).tint(.ink).padding(.horizontal, 11)
+                .frame(maxWidth: .infinity).frame(height: 32).preferenceGroup(radius: 10)
+                .accessibilityLabel("应用范围").accessibilityValue(input.scopeTitle)
                 Menu {
                     Button("选择应用或可执行文件…") { input.chooseApp() }
                     Divider()
@@ -57,11 +54,16 @@ struct ApplicationScope: View {
                 } label: {
                     icon("plus")
                 }
-                .panelMenu().help("添加应用规则").accessibilityLabel("添加应用规则")
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).tint(.ink)
+                .frame(width: 32, height: 32).preferenceGroup(radius: 10).help("添加应用规则").accessibilityLabel("添加应用规则")
                 if input.scope != nil {
-                    Button { input.removeApp() } label: { icon("minus") }
-                        .buttonStyle(PanelButtonStyle())
-                        .help("移除这条应用规则").accessibilityLabel("移除这条应用规则")
+                    Button {
+                        input.removeApp()
+                    } label: {
+                        icon("minus")
+                    }
+                    .buttonStyle(PanelButtonStyle())
+                    .help("移除这条应用规则").accessibilityLabel("移除这条应用规则")
                 }
             }
             if input.scope != nil {

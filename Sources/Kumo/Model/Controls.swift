@@ -2,19 +2,6 @@ import AtlasCore
 import AtlasHardware
 import Foundation
 
-enum WorkspaceTab: String, CaseIterable {
-    case layout = "布局"
-    case scroll = "滚动"
-    case preferences = "设置"
-    var icon: String {
-        switch self {
-        case .layout: return "cube"
-        case .scroll: return "arrow.up.and.down"
-        case .preferences: return "gearshape"
-        }
-    }
-}
-
 /// A button's display ID and input source are intentionally independent.
 /// A side button labelled S1, for example, may send HID button 4.
 struct Control: Codable, Identifiable {

@@ -108,7 +108,7 @@ private struct GroupFill: View {
         if opaque || contrast == .increased {
             Color(nsColor: .controlBackgroundColor)
         } else {
-            Color.white.opacity((scheme == .dark ? 0.085 : 0.235) * WindowGlass(transmission).panelStrength)
+            Color.white.opacity((scheme == .dark ? 0.075 : 0.67) * WindowGlass(transmission).panelStrength)
         }
     }
 }
@@ -140,19 +140,20 @@ private struct WindowBackdrop: NSViewRepresentable {
 
 struct WindowGlass {
     static let key = "Kumo.appearance.transmission"
-    static let standard = 0.60
-    let tintOpacity: Double
+    static let standard = 0.10
+    let canvasOpacity: Double
     let backdropOpacity: Double
     let panelStrength: Double
 
     init(_ value: Double) {
         let amount = value.isFinite ? min(1, max(0, value)) : Self.standard
-        // Preserve the original appearance through the default detent. Only
-        // the upper range thins the system material and the inspector washes.
-        let extra = max(0, amount - Self.standard) / (1 - Self.standard)
-        tintOpacity = 0.39 - 0.35 * amount - 0.03 * extra
-        backdropOpacity = 1 - 0.32 * extra
-        panelStrength = 1 - 0.42 * extra
+        // The canvas covers both the material and the desktop. Compensate
+        // for that coverage so equal slider steps reveal equal amounts of
+        // each, including the first step up from an opaque window.
+        let exposure = 0.04 + 0.50 * amount
+        canvasOpacity = 1 - exposure
+        backdropOpacity = 1 - 0.17 * amount / exposure
+        panelStrength = 1.16 - 0.58 * amount
     }
 }
 
@@ -228,47 +229,88 @@ struct AppearancePreferences: View {
     }
 }
 
+extension View {
+    /// The inset belongs to the sidebar's existing column. Changing its
+    /// material must never resize the camera or shift the model's hit map.
+    func floatingSidebar(width: CGFloat) -> some View {
+        frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(InspectorBackground.shape)
+            .background(InspectorBackground())
+            .padding(.horizontal, 12)
+            .frame(width: width)
+    }
+}
+
+/// Reuse the window's blur. Only the panel outline casts a shadow, so
+/// scrolling rows and changing selection don't need another compositing pass.
+private struct InspectorBackground: View {
+    static let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+    @AppStorage(WindowGlass.key) private var transmission = WindowGlass.standard
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    var body: some View {
+        if opaque || contrast == .increased {
+            Self.shape.fill(Color.panel)
+                .overlay(Self.shape.strokeBorder(Color.primary.opacity(0.48), lineWidth: 1))
+        } else {
+            let dark = scheme == .dark
+            let tint = Color(light: 0xE2EAF5, dark: 0x273140)
+            Self.shape.fill(tint.opacity(0.52 * WindowGlass(transmission).panelStrength))
+                .shadow(color: .black.opacity(dark ? 0.30 : 0.14), radius: 7, y: 3)
+                .overlay(
+                    Self.shape.strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(dark ? 0.18 : 0.68), Color.rule.opacity(0.30)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8))
+        }
+    }
+}
+
+extension NSColor {
+    static func workspaceBase(dark: Bool) -> NSColor {
+        NSColor(rgb: dark ? 0x10151D : 0xFAFCFF)
+    }
+}
+
+/// Anchor the canvas texture to the window so it stays still when the
+/// sidebar collapses or the device views animate between workspaces.
 struct WorkspaceBackground: View {
     @AppStorage(WindowGlass.key) private var transmission = WindowGlass.standard
     @Environment(\.staticRendering) private var snapshot
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Group {
+        let dark = scheme == .dark
+        let base = Color(nsColor: .workspaceBase(dark: dark))
+        ZStack {
             if opaque || contrast == .increased {
-                Color.panel
-            } else if snapshot {
-                Color.paper
+                base
             } else {
                 let glass = WindowGlass(transmission)
-                WindowBackdrop(strength: glass.backdropOpacity).overlay(Color.paper.opacity(glass.tintOpacity))
+                if snapshot {
+                    Color.paper
+                } else {
+                    WindowBackdrop(strength: glass.backdropOpacity)
+                }
+                base.opacity(glass.canvasOpacity)
+                LinearGradient(
+                    colors: [Color.wire.opacity(0.025), .clear, Color.wire.opacity(0.045)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing)
+                Canvas { context, size in
+                    var dots = Path()
+                    for x in stride(from: size.width / 2 - floor(size.width / 48) * 24, to: size.width, by: 24) {
+                        for y in stride(from: CGFloat(12), to: size.height, by: 24) {
+                            dots.addEllipse(in: CGRect(x: x, y: y, width: 1.3, height: 1.3))
+                        }
+                    }
+                    context.fill(dots, with: .color(Color.low.opacity(dark ? 0.15 : 0.16)))
+                }
+                .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .top, endPoint: .bottom))
             }
         }.allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
-/// Share the window's blur across both columns. Reserve refractive glass for
-/// the small interactive controls instead of stacking full-window passes.
-struct InspectorBackground: View {
-    @AppStorage(WindowGlass.key) private var transmission = WindowGlass.standard
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    private let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-
-    var body: some View {
-        if opaque || contrast == .increased {
-            shape.fill(Color.panel).overlay(shape.strokeBorder(Color.primary.opacity(0.48), lineWidth: 1))
-        } else {
-            let dark = scheme == .dark
-            let opacity = (dark ? 0.16 : 0.22) * WindowGlass(transmission).panelStrength
-            shape.fill((dark ? Color.black : Color.white).opacity(opacity))
-                .overlay(
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [.white.opacity(dark ? 0.18 : 0.68), Color.rule.opacity(0.30)],
-                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8))
-        }
     }
 }

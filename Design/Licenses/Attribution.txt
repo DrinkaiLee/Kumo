@@ -15,6 +15,9 @@ Full terms are included in Kumo.txt and at
 https://creativecommons.org/licenses/by-nc/4.0/legalcode.en
 Third-party components retain their original notices and licenses.
 
+Kumo uses Sparkle (https://sparkle-project.org/) for macOS software updates.
+See Sparkle.txt for its copyright notices and license terms.
+
 Keyboard sounds from Mechvibes (https://mechvibes.com)
 Cherry MX Red and Brown recordings by Hai Nguyen, adapted under CC BY 4.0.
 https://creativecommons.org/licenses/by/4.0/

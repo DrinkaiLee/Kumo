@@ -24,6 +24,14 @@ extension PanelPage {
             .id(s.device?.id)
     }
     @ViewBuilder var scroll: some View {
+        HStack {
+            title("方向与手感")
+            Spacer()
+            Button("滚动监视器") { input.showMonitor() }
+                .buttonStyle(PanelButtonStyle()).font(.system(size: 12, weight: .medium))
+                .foregroundColor(.wire).disabled(!input.active)
+                .help(input.active ? "查看实时滚动曲线" : "在正式版开启鼠标优化后可用")
+        }.frame(height: 28)
         PreferenceSection {
             axes("平滑滚动", input.wheel(\.smooth), input.wheel(\.smoothVertical), input.wheel(\.smoothHorizontal))
             Divider()
@@ -61,7 +69,8 @@ extension PanelPage {
         return AtlasHotkeyButton(
             title: title, hotkey: input.wheel(path),
             conflicts: paths.filter { $0 != path }.compactMap { input.scroll[keyPath: $0] },
-            standardButtonCount: s.device?.standardButtonCount ?? 0).id(s.device?.id)
+            standardButtonCount: s.device?.standardButtonCount ?? 0
+        ).id(s.device?.id)
     }
 }
 
@@ -99,7 +108,9 @@ private struct ScrollParameter: View {
             .textFieldStyle(.plain).multilineTextAlignment(.center).help("输入数值，按回车确认")
             .font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundColor(.wire)
             .frame(width: 53, height: 23)
-            .background(dragging || editing ? Color.wire.opacity(0.11) : Color.inset, in: RoundedRectangle(cornerRadius: 5))
+            .background(
+                dragging || editing ? Color.wire.opacity(0.11) : Color.inset, in: RoundedRectangle(cornerRadius: 5)
+            )
             .overlay {
                 RoundedRectangle(cornerRadius: 5).strokeBorder(Color.wire.opacity(editing || dragging ? 0.7 : 0))
                     .allowsHitTesting(false)

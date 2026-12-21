@@ -1,4 +1,4 @@
-// Kumo's icon is drawn from two round strokes. Coordinates are in the 1024 pt
+// Kumo's keyboard and mouse share one blue glass stroke. Coordinates are in the 1024 pt
 // master with a centered origin. Render smaller sizes with optical corrections.
 import AppKit
 
@@ -22,7 +22,7 @@ func glow(_ x: Double, _ width: Double) -> Double {
     return exp(-u * u)
 }
 
-// A white tile keeps the glass and the color on the single mouse glyph.
+// A white tile keeps the glass and the color on the two devices.
 func tile(_ x: Double, _ y: Double) -> (RGB, Double) {
     let a = max(0, (abs(x) - 137) / 275), b = max(0, (abs(y) - 137) / 275)
     let distance = (1 - pow(pow(a, 2.75) + pow(b, 2.75), 1 / 2.75)) * 275
@@ -41,31 +41,58 @@ func tint(_ x: Double, _ y: Double) -> RGB {
     return mix(blue, white, light)
 }
 
-// Distance to the mouse outline and the round-ended scroll wheel. Only
-// centerlines are drawn, so the body stays hollow even at 16 px.
+// Signed distance to a rounded key or bezel. The gap around the mouse
+// cuts through the keyboard outline, including the small optical masters.
+func rounded(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ r: Double) -> Double {
+    let a = abs(x) - w + r, b = abs(y) - h + r
+    return hypot(max(a, 0), max(b, 0)) + min(0, max(a, b)) - r
+}
+
 func strokes(_ u: Double, _ v: Double, small: Double) -> Double {
-    // Rotate 14 degrees about the center of the tile.
-    let x = 0.9703 * u + 0.2419 * v
-    let y = 0.9703 * v - 0.2419 * u
-    let dx = 181 + 9 * small
-    let dy = 198.0
-    let a = abs(x) / dx, b = max(abs(y) - 73, 0) / dy
-    let body = abs(pow(pow(a, 2.04) + pow(b, 2.04), 1 / 2.04) - 1) * 190
-    let wheel = hypot(x, max(0, abs(y + 109 - 22 * small) - 38))
-    return min(body, wheel)
+    let weight = 26 + 10 * small
+    let dx = u - 167, dy = v - 74
+    let x = 0.9703 * dx + 0.2419 * dy
+    let y = 0.9703 * dy - 0.2419 * dx
+    let shell = hypot(x, max(0, abs(y) - 54)) - (105 + 7 * small)
+    let wheel = hypot(x, max(0, abs(y + 56) - 23)) - (22 + 6 * small)
+    let mouse = min(abs(shell) - weight, wheel)
+
+    let kx = u + 65, ky = v + 57
+    // Round both terminals where the bezel disappears behind the mouse.
+    let bottomEnd = -38 - 21 * small
+    let rim: Double
+    if v > -57 && u > bottomEnd {
+        rim = hypot(u - bottomEnd, v - 100)
+    } else if u > 101 && v > -158 {
+        rim = hypot(u - 157, v + 158)
+    } else {
+        rim = rounded(kx, ky, 222, 157, 56)
+    }
+    var board = abs(rim) - weight
+    if small < 0.75 {
+        // Rounded key marks and a longer space bar survive downsampling.
+        let keyX = kx + 125
+        let col = min(ky > -31 ? 2.0 : 3.0, max(0, (keyX / 80).rounded()))
+        let row = min(1, max(0, ((ky + 66) / 70).rounded()))
+        let key = rounded(keyX - 80 * col, ky + 66 - 70 * row, 23, 20, 14)
+        board = min(board, key, rounded(kx + 68, ky - 76, 80, 18, 18))
+    } else {
+        board = min(board, hypot(abs(kx + 70) - 55, ky + 52) - 29,
+                    rounded(kx + 70, ky - 46, 83, 25, 25))
+    }
+    return min(mouse, board)
 }
 
 func pixel(_ x: Double, _ y: Double, small: Double) -> (RGB, Double) {
     let (base, alpha) = tile(x, y)
-    guard abs(x) < 348, abs(y) < 377 else { return (base, alpha) }
-    let radius = 37 + 15 * small
-    let distance = strokes(x, y, small: small) - radius
-    let shadow = strokes(x, y - 11, small: small) - radius
+    guard abs(x) < 383, abs(y) < 361 else { return (base, alpha) }
+    let distance = strokes(x, y, small: small)
+    let shadow = strokes(x, y - 11, small: small)
     let ground = mix(base, blue * 0.66, 0.16 * glow(max(shadow, 0), 16))
     if distance > 1 { return (ground, alpha) }
 
     // A fine highlight follows the upper left edge of each glass stroke.
-    let light = strokes(x - 0.43, y - 0.9, small: small) - distance - radius
+    let light = strokes(x - 0.43, y - 0.9, small: small) - distance
     let detail = 1 - small
     var line = tint(x, y)
     line = mix(line, blue * 0.89, detail * 0.48 * glow(distance + 1, 2))

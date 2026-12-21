@@ -8,7 +8,7 @@ struct Inspector: View {
     @ObservedObject var updates: PanelUpdates
     private final class Dialog: ObservableObject { @Published var showing = false }
     @StateObject private var reset = Dialog()
-    private var editable: Bool { s.canTest && !s.testing && !input.bypass }
+    private var editable: Bool { s.canEdit && !s.testing && !input.bypass }
     private var allControls: [Control] { s.allControls }
     private var assigned: [Control] { allControls.filter { input.binding($0) != nil } }
     private func edit(_ key: Control) {
@@ -18,7 +18,7 @@ struct Inspector: View {
         input.customize(key)
     }
     private func board(_ key: Control) -> String {
-        guard s.canTest else { return key.action }
+        guard s.canEdit else { return key.action }
         return key.defaultLabel(input.hardware)
     }
     private var detectable: [Control] { allControls.filter(\.programmable) }
@@ -35,13 +35,13 @@ struct Inspector: View {
                     .foregroundColor(.sub).disabled(s.seen.isEmpty && s.feedback == nil && s.lastEvent == nil)
                     .help("仅清除这次测试的检测结果，保留按键配置和位置标注")
             } else {
-                Text("按键布局").font(.system(size: 16.5, weight: .semibold))
+                Text("按键功能").font(.system(size: 14, weight: .semibold))
                 Spacer(minLength: 1)
                 if editable && !assigned.isEmpty {
                     Button {
                         reset.showing = true
                     } label: {
-                        Label("全部重置", systemImage: "arrow.counterclockwise")
+                        Label("重置", systemImage: "arrow.counterclockwise")
                             .font(.system(size: 12, weight: .medium)).foregroundColor(.sub)
                     }.buttonStyle(.plain).help("仅重置当前范围的按键功能")
                 }
@@ -57,7 +57,7 @@ struct Inspector: View {
                 }.primaryAction().controlSize(.regular)
                     .tint(s.testing ? .red : .accentColor).fixedSize()
             }
-        }.padding(.horizontal, 19).frame(height: 43)
+        }.padding(.horizontal, 19).frame(height: 40)
     }
     private func rowHeight(_ height: CGFloat, groups: [SectionGroup], header: CGFloat) -> CGFloat {
         let count = min(9, max(6, groups.reduce(0) { $0 + $1.rows.count }))
@@ -66,10 +66,11 @@ struct Inspector: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            inspectorHeader
-            if s.canTest && !s.testing {
-                ApplicationScope(input: input, buttons: true, updates: updates).padding(.horizontal, 19).padding(.bottom, 8)
+            if s.canEdit && !s.testing {
+                ApplicationScope(input: input, buttons: true, updates: updates).padding(.horizontal, 19).padding(
+                    .bottom, 8)
             }
+            inspectorHeader
             if s.hasWheelGroup {
                 HStack(spacing: 2) {
                     tab(false, s.isBuiltin ? "G 键" : "按键", s.count(extra: false))
@@ -83,7 +84,7 @@ struct Inspector: View {
                 ScrollView(.vertical, showsIndicators: true) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(groups, id: \.name) { group in
-                            Text(group.name).font(.system(size: 12, weight: .semibold)).foregroundColor(.sub)
+                            Text(group.name).font(.system(size: 11.5, weight: .medium)).foregroundColor(.low)
                                 .padding(.leading, 9).frame(height: header, alignment: .leading)
                             VStack(spacing: 0) {
                                 ForEach(group.rows) { control in
@@ -154,6 +155,7 @@ struct Inspector: View {
     private var status: String {
         if s.scanning && s.device == nil && s.preview == nil { return "正在读取设备型号…" }
         if s.preview != nil {
+            if s.canEdit { return "机型预览 · 更改仅保存在预览配置中。" }
             return s.device == nil ? "连接鼠标后可编辑按键。" : "机型预览只读。点「返回当前设备」可编辑按键。"
         }
         if s.device == nil { return "离线预览 · 连接鼠标后可测试" }
@@ -190,12 +192,12 @@ struct Inspector: View {
                 Text(label).font(.system(size: 13, weight: active ? .semibold : .medium))
                 Text(String(count)).font(.system(size: 11, weight: .medium)).monospacedDigit()
                     .padding(.horizontal, 5).padding(.vertical, 1).background(Color.inset, in: Capsule())
-            }.frame(maxWidth: .infinity).frame(height: 31)
+            }.frame(maxWidth: .infinity).frame(height: 30)
                 .foregroundColor(active ? .wire : .sub)
                 .overlay(alignment: .bottom) {
                     Capsule().fill(active ? Color.wire : Color.rule).frame(height: active ? 2 : 0.5)
                 }.contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+        }.buttonStyle(PanelButtonStyle()).accessibilityAddTraits(active ? .isSelected : [])
     }
     private func actionLabel(_ key: Control, _ text: String, _ custom: Bool) -> some View {
         let label = "自定义 \(key.label) \(key.title)，当前为\(text)"

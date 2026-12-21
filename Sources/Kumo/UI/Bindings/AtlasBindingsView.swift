@@ -41,6 +41,8 @@ struct AtlasKeyEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: edit.trigger.type == .keyboard ? "keyboard" : "computermouse")
+                    .foregroundColor(.wire).font(.system(size: 17, weight: .medium))
                 Text(title).font(.system(size: 18, weight: .semibold))
                     .lineLimit(1).layoutPriority(1).help(title)
                 Spacer(minLength: 0)
@@ -57,9 +59,14 @@ struct AtlasKeyEditor: View {
                 default: EmptyView()
                 }
             }
-            Picker("执行动作", selection: $edit.page) {
-                ForEach(AtlasBindingsDraft.Page.allCases, id: \.self) { page in Text(page.rawValue).tag(page) }
-            }.pickerStyle(.segmented).controlSize(.large).labelsHidden().onChange(of: edit.page) { _ in edit.note = "" }
+            let pages = AtlasBindingsDraft.Page.allCases
+            GlassSegments(title: "执行动作", labels: pages.map(\.rawValue),
+                          selected: pages.firstIndex(of: edit.page), step: 140) { index in
+                guard edit.page != pages[index] else { return }
+                AtlasBindingsRecorder.Coordinator.cancelActive()
+                edit.page = pages[index]
+                edit.note = ""
+            }
             Group {
                 switch edit.page {
                 case .catalog: AtlasBindingsLibrary(edit: edit)
@@ -68,7 +75,7 @@ struct AtlasKeyEditor: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             controls
-        }.padding(20).frame(width: 472, height: 528)
+        }.padding(22).frame(width: 492, height: 552)
             .foregroundColor(.ink).background(.regularMaterial)
     }
 

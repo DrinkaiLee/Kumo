@@ -1,29 +1,31 @@
-import AtlasCore
-import AtlasHardware
 import SwiftUI
 
 struct SidePanel: View {
-    @ObservedObject var s: AtlasState
-    @Environment(\.staticRendering) private var snapshot
+    let s: AtlasState
     @ObservedObject var navigation: PanelNavigation
+    @Environment(\.staticRendering) private var snapshot
+
     var body: some View {
         VStack(spacing: 0) {
-            DriverStatusBar(input: s.input, testing: s.testing)
             let tabs = WorkspaceTab.allCases
             GlassSegments(
-                title: "配置页面", labels: tabs.map(\.rawValue),
-                selected: tabs.firstIndex(of: navigation.current), step: 74
-            ) { index in s.tab = tabs[index] }.padding(.vertical, 3)
+                title: "鼠标配置", labels: tabs.map(\.rawValue),
+                selected: tabs.firstIndex(of: navigation.current), step: 147
+            ) {
+                s.tab = tabs[$0]
+            }.padding(.vertical, 12)
             if snapshot {
-                PanelPage(
-                    s: s, input: s.input, tab: navigation.current, updates: PanelUpdates(s, tab: navigation.current))
+                page(navigation.current)
             } else {
-                PanelPages(state: s, tab: navigation.current).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onChange(of: navigation.current) { tab in
-                        if tab == .preferences && s.input.editingPreview { s.input.keyboard.update() }
-                    }
+                WorkspaceDeck(
+                    selection: navigation.current, preload: tabs,
+                    direction: navigation.current == .layout ? -1 : 1, content: page)
             }
-        }.padding(.vertical, 6).frame(maxHeight: .infinity)
+        }
+    }
+
+    private func page(_ tab: WorkspaceTab) -> some View {
+        PanelPage(s: s, input: s.input, tab: tab, updates: PanelUpdates(s, tab: tab))
     }
 }
 
@@ -34,50 +36,55 @@ struct PanelPage: View {
     @ObservedObject var updates: PanelUpdates
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            if !input.message.isEmpty {
+                Label(input.message, systemImage: "exclamationmark.circle")
+                    .font(.caption).foregroundColor(.warningInk)
+                    .padding(.horizontal, 18).padding(.bottom, 8)
+            }
             if tab == .layout && (s.preview != nil || s.device != nil) {
                 Inspector(s: s, input: input, updates: updates)
-            } else if tab == .scroll && s.preview != nil {
-                Spacer()
-                VStack(spacing: 14) {
-                    Image(systemName: "computermouse").font(.system(size: 32)).foregroundColor(.low)
-                    Text("正在预览模型").font(.headline)
+            } else if tab == .scroll && s.preview != nil && !s.canEdit {
+                VStack(spacing: 12) {
+                    Image(systemName: "eye").font(.title).foregroundColor(.low)
+                    Text("机型预览").font(.headline)
                     note("滚动设置仅适用于已连接的鼠标。")
                     Button(s.device == nil ? "结束预览" : "返回当前设备") { s.showModel(nil) }
-                }.multilineTextAlignment(.center).padding()
-                Spacer()
-            } else {
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if s.device == nil && !s.canEdit {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if tab == .preferences {
-                            AppearancePreferences()
-                            preferences
-                        } else if s.device == nil {
-                            modelLibrary
-                            note(tab == .layout ? "点按机型可离线查看线框和按键位置。" : "连接鼠标后即可调整滚动参数。")
+                    ModelLibrary(s: s).padding(.horizontal, 16)
+                }.enhancedWheelRegion()
+            } else {
+                ApplicationScope(input: input, buttons: false, updates: updates)
+                    .padding(.horizontal, 18).padding(.bottom, 10)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if input.bypass {
+                            note("已排除此应用。选择「继承」或「自定」可恢复按键和滚动设置。")
                         } else {
-                            ApplicationScope(input: input, buttons: false, updates: updates)
-                            if input.bypass {
-                                note("此应用保留系统的滚动和按键行为。选择继承或自定可取消排除。")
-                            } else {
-                                if inherited { note("使用这款鼠标的全局配置。选择「自定」可单独修改。") }
-                                VStack(alignment: .leading, spacing: 10) {
-                                    scroll
-                                }.disabled(inherited).opacity(inherited ? 0.66 : 1)
-                            }
+                            let inherited = input.selectedRule?.inherit == true
+                            if inherited { note("使用全局滚动参数。选择「自定」可单独修改。") }
+                            VStack(alignment: .leading, spacing: 12) { scroll }
+                                .disabled(inherited).opacity(inherited ? 0.66 : 1)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 15).padding(.top, 8).padding(.bottom, 16)
+                        .padding(.horizontal, 16).padding(.bottom, 16)
                 }.enhancedWheelRegion().id(input.scope)
             }
-        }.frame(maxHeight: .infinity)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+}
+
+protocol PreferenceRows {}
+extension PanelPage: PreferenceRows {}
+extension PreferenceRows {
     func note(_ message: String) -> some View {
-        Text(message).font(.system(size: 12)).lineSpacing(3).foregroundColor(.low).fixedSize(
-            horizontal: false, vertical: true)
+        Text(message).font(.system(size: 12)).lineSpacing(3).foregroundColor(.low)
+            .fixedSize(horizontal: false, vertical: true)
     }
     func title(_ name: String) -> some View {
-        Text(name).font(.system(size: 15, weight: .semibold))
+        Text(name).font(.system(size: 14, weight: .semibold))
     }
     func toggleTitle(_ title: String) -> some View {
         Text(title).font(.system(size: 13.5, weight: .medium))
@@ -89,9 +96,5 @@ struct PanelPage: View {
             toggleTitle(title)
             PanelSwitch(title: title, isOn: value)
         }
-    }
-    private var inherited: Bool {
-        guard let app = input.selectedRule else { return false }
-        return app.inherit
     }
 }

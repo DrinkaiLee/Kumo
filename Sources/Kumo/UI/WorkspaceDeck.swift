@@ -14,11 +14,17 @@ final class WorkspacePane: NSView {
         generation &+= 1
         let token = generation
         active = show
+        // Hidden hosts would otherwise apply the new palette in the same
+        // transaction as the visible page. Always catch up on early reveal.
+        appearance = show ? nil : effectiveAppearance
         let distance = 16 * direction
         let startAlpha = isHidden ? 0 : (layer?.presentation()?.opacity ?? 1)
         let startX = isHidden ? distance : (layer?.presentation()?.transform.m41 ?? 0)
         layer?.removeAnimation(forKey: "page")
-        guard animate, let layer else { isHidden = !show; return }
+        guard animate, let layer else {
+            isHidden = !show
+            return
+        }
         isHidden = false
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = startAlpha
@@ -45,27 +51,29 @@ final class WorkspacePane: NSView {
     }
 }
 
-/// Keep both native view trees, their backing layers and their hit maps alive.
-/// A hidden NSView also drops out of AppKit hit testing and wheel routing.
-struct WorkspaceDeck: NSViewRepresentable {
-    let state: AtlasState
-    let selection: DeviceWorkspace
+/// Both device workspaces and mouse tabs use this host. Only the selected
+/// view can handle events. Lazy pages reuse their view, focus and scroll state.
+struct WorkspaceDeck<Page: Hashable, Content: View>: NSViewRepresentable {
+    let selection: Page
+    let preload: [Page]
+    let direction: CGFloat
+    @ViewBuilder let content: (Page) -> Content
 
     func makeNSView(context: Context) -> Deck {
         let deck = Deck(frame: .zero)
-        deck.show(selection, state: state)
-        WireRenderer.warm()
-        state.keyboardView.prepare()
-        // Let the first mouse frame and the opening animation start first.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { [weak deck, weak state] in
-            guard let deck, deck.window != nil, let state else { return }
-            deck.mount(.keyboard, state: state)
+        deck.show(selection, direction: direction, motion: false, content: content)
+        for (index, page) in preload.filter({ $0 != selection }).enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3 + 0.15 * Double(index)) { [weak deck, content] in
+                guard let deck, deck.window != nil else { return }
+                deck.mount(page, content: content)
+            }
         }
         return deck
     }
 
     func updateNSView(_ deck: Deck, context: Context) {
-        deck.show(selection, state: state, motion: !context.environment.accessibilityReduceMotion)
+        deck.show(
+            selection, direction: direction, motion: !context.environment.accessibilityReduceMotion, content: content)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: Deck, context: Context) -> CGSize? {
@@ -73,34 +81,46 @@ struct WorkspaceDeck: NSViewRepresentable {
     }
 
     final class Deck: NSView {
-        private var pages = [DeviceWorkspace: WorkspacePane]()
-        private var current: DeviceWorkspace?
+        private var pages = [Page: WorkspacePane]()
+        private var current: Page?
+        private var appearanceRevision = 0
 
-        fileprivate func mount(_ page: DeviceWorkspace, state: AtlasState) {
-            guard pages[page] == nil else { return }
-            func host<Content: View>(_ content: Content) -> WorkspacePane {
-                let pane = WorkspacePane(frame: bounds)
-                pane.wantsLayer = true
-                pane.autoresizingMask = [.width, .height]
-                pane.isHidden = true
-                let view = NSHostingView(rootView: content.foregroundColor(.ink).ignoresSafeArea())
-                view.sizingOptions = []
-                view.frame = pane.bounds
-                view.autoresizingMask = [.width, .height]
-                pane.addSubview(view)
-                addSubview(pane)
-                return pane
-            }
-            switch page {
-            case .mouse: pages[page] = host(MouseWorkspace(s: state))
-            case .keyboard: pages[page] = host(KeyboardWorkspace(scene: state.keyboardView, input: state.input))
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            appearanceRevision &+= 1
+            let revision = appearanceRevision
+            // Allow the visible controls to settle first. Stage the cached
+            // panes separately, discarding work for superseded selections.
+            let inactive = subviews.compactMap { $0 as? WorkspacePane }.filter { !$0.active }
+            for (index, pane) in inactive.enumerated() {
+                let delay = 0.14 + Double(index) * 0.07
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak pane] in
+                    guard let self, self.appearanceRevision == revision,
+                        let pane, !pane.active, pane.window != nil else { return }
+                    pane.appearance = self.effectiveAppearance
+                }
             }
         }
 
-        func show(_ page: DeviceWorkspace, state: AtlasState, motion: Bool = false) {
-            guard page != current else { return }
-            let animate = motion && current != nil && window?.isVisible == true
-            let direction: CGFloat = page == .mouse ? 1 : -1
+        fileprivate func mount(_ page: Page, content: (Page) -> Content) {
+            guard pages[page] == nil else { return }
+            let pane = WorkspacePane(frame: bounds)
+            pane.wantsLayer = true
+            pane.autoresizingMask = [.width, .height]
+            pane.isHidden = true
+            pane.appearance = effectiveAppearance
+            let host = NSHostingView(rootView: content(page).foregroundColor(.ink).ignoresSafeArea())
+            host.sizingOptions = []
+            host.frame = pane.bounds
+            host.autoresizingMask = [.width, .height]
+            pane.addSubview(host)
+            addSubview(pane)
+            pages[page] = pane
+        }
+
+        func show(_ page: Page, direction: CGFloat, motion: Bool, content: (Page) -> Content) {
+            guard current != page else { return }
+            let animate = motion && current != nil && window?.isVisible == true && !isHiddenOrHasHiddenAncestor
             if let current, let old = pages[current] {
                 if let responder = window?.firstResponder as? NSView, responder.isDescendant(of: old) {
                     window?.makeFirstResponder(nil)
@@ -108,8 +128,20 @@ struct WorkspaceDeck: NSViewRepresentable {
                 old.reveal(false, direction: direction, animate: animate)
             }
             current = page
-            mount(page, state: state)
+            mount(page, content: content)
             pages[page]?.reveal(true, direction: direction, animate: animate)
         }
+    }
+}
+
+extension NSView {
+    /// A visible tab may be inside a fading, already inactive workspace.
+    var inActiveWorkspace: Bool {
+        var ancestor = superview
+        while let view = ancestor {
+            if let pane = view as? WorkspacePane, !pane.active { return false }
+            ancestor = view.superview
+        }
+        return !isHiddenOrHasHiddenAncestor
     }
 }

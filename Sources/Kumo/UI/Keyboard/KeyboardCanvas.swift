@@ -323,7 +323,7 @@ final class KeyboardViewport: NSView {
         let layer = scene.layer
         // Give a double click a chance to reset the camera without opening a sheet.
         let click = DispatchWorkItem { [weak self, weak scene] in
-            guard let self, let scene, self.window != nil, !self.isHiddenOrHasHiddenAncestor,
+            guard let self, let scene, self.window != nil, self.inActiveWorkspace,
                 scene.layer == layer, !scene.expanded, scene.camera == camera
             else { return }
             if layer == .switches {

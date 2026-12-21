@@ -88,6 +88,7 @@ final class InputController: NSObject, ObservableObject {
         get { engine.testing }
         set {
             guard engine.testing != newValue else { return }
+            objectWillChange.send()
             engine.testing = newValue
             if newValue { engine.cancelMotion() }
             menuBar()

@@ -6,6 +6,12 @@ struct WireStyle: Equatable {
     let scale: CGFloat
     let dark, contrast, labels, grid, hidden: Bool
 
+    // The projection, visibility and picking buffers are independent of
+    // drawing colors and backing scale.
+    func sharesGeometry(with other: WireStyle) -> Bool {
+        size == other.size && labels == other.labels && grid == other.grid && hidden == other.hidden
+    }
+
     func project(_ shell: Shell, view: Orbit) -> Frame {
         Frame(shell, size: size, view: view, labels: labels, mesh: grid, showHidden: hidden)
     }
@@ -45,16 +51,43 @@ final class WirePlate {
 /// for an old size or theme is discarded before it can replace a newer entry.
 final class WireCache {
     private var plates = [(id: String, plate: WirePlate)]()
+    private var alternate: (id: String, plate: WirePlate)?
+    private weak var tinting: WirePlate?
     private var preparing = false
     private var requested: (id: String, style: WireStyle)?
 
     func plate(_ id: String, style: WireStyle) -> WirePlate? {
-        plates.first { $0.id == id && $0.plate.style == style }?.plate
+        if let alternate, alternate.id == id, alternate.plate.style == style { return alternate.plate }
+        return plates.first { $0.id == id && $0.plate.style == style }?.plate
+    }
+
+    // Only the current built-in model needs a second bitmap. Both colors
+    // share the existing mesh projection, depth and picking data.
+    func prepareAlternate(_ id: String, style: WireStyle) {
+        guard let source = plate(id, style: style) else { return }
+        let other = WireStyle(
+            size: style.size, scale: style.scale, dark: !style.dark, contrast: style.contrast,
+            labels: style.labels, grid: style.grid, hidden: style.hidden)
+        guard plate(id, style: other) == nil, tinting !== source else { return }
+        tinting = source
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = WirePlate(style: other, frame: source.frame)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.tinting === source else { return }
+                self.tinting = nil
+                guard let result, self.plate(id, style: style) === source else { return }
+                self.alternate = (id, result)
+            }
+        }
     }
 
     func insert(_ plate: WirePlate, id: String) {
+        if alternate?.id == id { alternate = nil }
         plates.removeAll { $0.id == id }
-        if plates.count == 2 { plates.removeFirst() }
+        if plates.count == 2 {
+            let removed = plates.removeFirst()
+            if alternate?.id == removed.id { alternate = nil }
+        }
         plates.append((id, plate))
     }
 

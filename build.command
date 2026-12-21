@@ -30,7 +30,8 @@ fi
 sdk_version="$(/usr/bin/xcrun --sdk macosx --show-sdk-version)"
 minimum="$(/usr/bin/plutil -extract LSMinimumSystemVersion raw "$plist")"
 /usr/bin/swift build -c release -Xlinker -platform_version -Xlinker macos \
-    -Xlinker "$minimum" -Xlinker "$sdk_version"
+    -Xlinker "$minimum" -Xlinker "$sdk_version" \
+    -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 stage="$(/usr/bin/mktemp -d "$PWD/.build/package.XXXXXXXX")"
 trap '/bin/rm -rf -- "$stage"' EXIT
 app="$stage/Kumo.app"
@@ -43,6 +44,23 @@ if /usr/bin/codesign -d "$binary" 2>/dev/null; then
     /usr/bin/codesign --remove-signature "$binary"
 fi
 /usr/bin/strip -S "$binary"
+# Use the bundled updater even when the build machine has SwiftPM artifacts.
+while IFS= read -r rpath; do
+    case "$rpath" in
+        @executable_path/../Frameworks|/usr/lib/swift) ;;
+        *) /usr/bin/install_name_tool -delete_rpath "$rpath" "$binary" ;;
+    esac
+done < <(/usr/bin/otool -l "$binary" | /usr/bin/awk '/cmd LC_RPATH/{getline;getline;sub(/^ *path /,"");sub(/ \(offset .*/,"");print}')
+framework="$app/Contents/Frameworks/Sparkle.framework"
+/usr/bin/ditto .build/release/Sparkle.framework "$framework"
+if [[ "$sign_identity" != "-" ]]; then
+    version="$framework/Versions/Current"
+    for item in "$version"/XPCServices/*.xpc "$version"/Autoupdate "$version"/Updater.app "$framework"; do
+        /usr/bin/codesign --force --sign "$sign_identity" --preserve-metadata=identifier,entitlements,flags,runtime \
+            --timestamp=none "$item"
+    done
+fi
+/usr/bin/codesign --verify --strict --deep "$framework"
 /usr/bin/install -m 644 "$plist" "$app/Contents/Info.plist"
 if [[ "${1:-}" == "--preview" ]]; then
     /usr/bin/plutil -replace CFBundleIdentifier -string "$bundle_id" "$app/Contents/Info.plist"
@@ -61,11 +79,11 @@ sounds="$app/Contents/Resources/KeySounds"
 /usr/bin/swift -O Design/Icon.swift "$stage/Kumo.iconset"
 /usr/bin/iconutil -c icns -o "$app/Contents/Resources/Kumo.icns" "$stage/Kumo.iconset"
 /usr/bin/codesign --sign "$sign_identity" --timestamp=none "$app"
-/usr/bin/codesign --verify --strict "$app"
+/usr/bin/codesign --verify --deep --strict "$app"
 
 # Keep the existing bundle and its file identity for identical rebuilds.
-if [[ -x "$target/Contents/MacOS/Kumo" ]] && /usr/bin/diff -qr "$app" "$target" >/dev/null &&
-    /usr/bin/codesign --verify --strict "$target"; then
+if [[ -x "$target/Contents/MacOS/Kumo" ]] && /usr/bin/diff --no-dereference -qr "$app" "$target" >/dev/null &&
+    /usr/bin/codesign --verify --deep --strict "$target"; then
     print "构建内容未变，保留 $target"
     exit 0
 fi

@@ -1,69 +1,135 @@
 import SwiftUI
 
-struct KeyboardBindingPresentation: ViewModifier {
+struct KeyboardStatus: View {
     @ObservedObject var bindings: KeyboardBindings
-
-    func body(content: Content) -> some View {
-        content.sheet(item: $bindings.selection) { key in
-            let saved = bindings.actions[key.id]
-            AtlasKeyEditor(
-                title: "自定义按键  " + key.title, scope: "全部键盘 · 内置与外接", trigger: key.trigger, existing: saved,
-                onSave: { bindings.save($0, for: key) },
-                onCancel: { bindings.selection = nil },
-                onReset: saved == nil ? nil : { bindings.save(nil, for: key) }
-            )
-            .alert("未能保存按键设置", isPresented: $bindings.saveFailed) {
-                Button("确定", role: .cancel) {}
-            } message: {
-                Text("编辑内容已保留，请重试。")
-            }
-        }
-    }
-}
-
-struct KeyboardAssignments: View {
-    @ObservedObject var bindings: KeyboardBindings
-    @Environment(\.colorScheme) private var scheme
-    private var list: [KeyboardBindingKey] {
-        KeyboardLayout.standard.keys.compactMap { bindings.actions[$0.id] == nil ? nil : KeyboardBindingKey($0.id) }
-    }
-
     var body: some View {
         if let permission = bindings.missingPermission {
             Button {
                 PermissionHelper.shared.show(permission)
             } label: {
                 Label("待授权", systemImage: "lock").font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.warningInk).padding(.horizontal, 10).frame(height: 36)
-            }.buttonStyle(PanelButtonStyle()).floatingControls().help("键盘映射需开启「\(permission.name)」")
-        }
-        if !bindings.actions.isEmpty {
-            Menu {
-                if !bindings.status.isEmpty {
-                    Text(bindings.status)
-                    Divider()
-                }
-                ForEach(list) { key in
-                    if let action = bindings.actions[key.id] {
-                        Button(key.title + "  →  " + AtlasBindingLabel.action(action)) { bindings.selection = key }
-                    }
-                }
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "keyboard.badge.ellipsis")
-                        .foregroundColor(Color(cgColor: KeyboardArtwork.bindingColor(dark: scheme == .dark)))
-                    Text(label).monospacedDigit()
-                }.font(.system(size: 13, weight: .medium))
-            }.menuStyle(.borderlessButton).fixedSize()
-                .padding(.horizontal, 12).frame(height: 38).floatingControls()
-                .help(bindings.status.isEmpty ? "查看或更改全部键盘上的按键动作" : bindings.status)
+                    .foregroundColor(.warningInk).padding(.horizontal, 10).frame(height: 32)
+            }.buttonStyle(PanelButtonStyle()).help("键盘映射需开启「\(permission.name)」")
+        } else if !bindings.actions.isEmpty {
+            Text(bindings.status.isEmpty ? "已生效 \(bindings.actions.count) 项" : bindings.status)
+                .font(.system(size: 12)).foregroundColor(.low).lineLimit(1)
         }
     }
+}
 
-    private var label: String {
-        if bindings.missingPermission != nil { return "已保存 \(bindings.actions.count)" }
-        if bindings.status.isEmpty { return "已生效 \(bindings.actions.count)" }
-        if LaunchOptions.editablePreview { return "仅预览 \(bindings.actions.count)" }
-        return "未生效 \(bindings.actions.count)"
+struct KeyboardAssignments: View {
+    private let sideInset: CGFloat = 14
+    private let scrollerWidth = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .overlay)
+    @ObservedObject var bindings: KeyboardBindings
+    let scene: KeyboardScene
+    @PanelState private var query = ""
+    @PanelState private var expanded: KeyboardKey.Cluster?
+    @Environment(\.colorScheme) private var scheme
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var assigned: [KeyboardBindingKey] { KeyboardIndex.keys.filter { bindings.actions[$0.id] != nil } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("按键映射").font(.system(size: 18, weight: .semibold))
+                Spacer()
+                Text("全部键盘").font(.system(size: 12)).foregroundColor(.low)
+                    .help("同时用于内置和外接键盘")
+            }.padding(.top, 12)
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundColor(.low)
+                TextField("搜索键位", text: $query).textFieldStyle(.plain)
+                    .onSubmit {
+                        let result = KeyboardIndex.matches(query)
+                        if result.count == 1 { bindings.selection = result.first }
+                    }
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundColor(.sub)
+                    }.buttonStyle(PanelButtonStyle()).accessibilityLabel("清除搜索")
+                }
+            }.padding(.horizontal, 11).frame(height: 34).preferenceGroup(radius: 10)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if searching {
+                        let result = KeyboardIndex.matches(query)
+                        if result.isEmpty {
+                            Text("没有匹配的键位").foregroundColor(.low).padding(.vertical, 12)
+                        } else {
+                            keys(result)
+                        }
+                    } else {
+                        if !assigned.isEmpty {
+                            section("已自定义", count: assigned.count)
+                            keys(assigned)
+                        }
+                        section("按区域查找", count: KeyboardIndex.keys.count)
+                        VStack(spacing: 0) {
+                            ForEach(KeyboardIndex.groups) { group in
+                                groupButton(group)
+                                if group.id == expanded { keys(group.keys) }
+                                if group.id != .keypad { Divider().padding(.leading, 42) }
+                            }
+                        }.preferenceGroup()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, max(sideInset, scrollerWidth))
+            }
+            // Put the overlay scroller in the sidebar margin, outside the
+            // counts, key assignments and disclosure buttons of every row.
+            .enhancedWheelRegion()
+            .padding(.trailing, -sideInset)
+            .id(searching ? query : "")
+            if !bindings.status.isEmpty {
+                Text(bindings.status).font(.caption).foregroundColor(.warningInk)
+            }
+            SwitchAudition(scene: scene)
+        }.padding(.horizontal, sideInset).padding(.bottom, 18)
+    }
+
+    private func section(_ text: String, count: Int) -> some View {
+        HStack {
+            Text(text)
+            Spacer()
+            Text(String(count)).monospacedDigit()
+        }.foregroundColor(.low).font(.system(size: 12, weight: .medium)).padding(.horizontal, 3)
+    }
+
+    private func groupButton(_ group: KeyboardIndex.Group) -> some View {
+        Button {
+            expanded = expanded == group.id ? nil : group.id
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: group.icon).foregroundColor(.wire).frame(width: 20)
+                Text(group.title).fontWeight(.medium)
+                Spacer()
+                Text(String(group.keys.count)).monospacedDigit().foregroundColor(.sub)
+                Image(systemName: expanded == group.id ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 10, weight: .semibold)).foregroundColor(.low)
+            }.padding(.horizontal, 12).frame(height: 42).contentShape(Rectangle())
+        }.buttonStyle(PanelButtonStyle()).accessibilityValue(expanded == group.id ? "已展开" : "已收起")
+    }
+
+    private func keys(_ keys: [KeyboardBindingKey]) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(keys) { key in
+                Button {
+                    bindings.selection = key
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(key.title).fontWeight(.medium).lineLimit(1)
+                        Spacer(minLength: 2)
+                        if let action = bindings.actions[key.id] {
+                            Text(AtlasBindingLabel.action(action)).lineLimit(1).truncationMode(.middle)
+                                .foregroundColor(Color(cgColor: KeyboardArtwork.bindingColor(dark: scheme == .dark)))
+                        }
+                        Image(systemName: "chevron.right").font(.system(size: 10)).foregroundColor(.low)
+                    }.padding(.horizontal, 12).frame(height: 34).contentShape(Rectangle())
+                }.buttonStyle(PanelButtonStyle()).help("编辑 " + key.title)
+            }
+        }.preferenceGroup(radius: 10)
     }
 }

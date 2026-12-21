@@ -41,8 +41,18 @@ extension KeyboardViewport {
             c.fillEllipse(in: CGRect(x: anchor.x - 2.4, y: anchor.y - 2.4, width: 4.8, height: 4.8))
             label.draw(at: rect.origin, withAttributes: attributes)
         }
-        let center = CGPoint(x: bounds.width * 0.875, y: bounds.height * 0.5)
-        guard center.x > bounds.midX + camera.pan.x + reach * max(0.9, camera.zoom) + 131 else { return }
+        // At the minimum window width the label column and cam profile cannot
+        // sit side by side. Use the empty lower corner below the last label.
+        let end = bounds.midX + camera.pan.x + reach * max(0.9, camera.zoom)
+        let compact = bounds.width * 0.875 <= end + 131
+        guard
+            !compact
+                || (camera.zoom <= 1.05 && abs(camera.pan.x) < 12 && abs(camera.pan.y) < 12
+                    && bounds.width >= 630 && bounds.height >= 360)
+        else { return }
+        let center = CGPoint(
+            x: compact ? bounds.width - 84 : bounds.width * 0.875,
+            y: compact ? bounds.height - 83 : bounds.height * 0.5)
         let outline = kind.profile
         let side = CGRect(x: center.x - 55, y: center.y - 65, width: 110, height: 110)
         c.setStrokeColor(accent.copy(alpha: 0.35)!)

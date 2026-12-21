@@ -4,7 +4,7 @@ import SwiftUI
 /// whether the driver can currently run and which action, if any, is needed.
 struct DriverStatusBar: View {
     @ObservedObject var input: InputController
-    let testing: Bool
+    private var testing: Bool { input.testing }
 
     private enum NextStep: String {
         case grant = "去授权"
@@ -53,19 +53,14 @@ struct DriverStatusBar: View {
         }
     }
     var body: some View {
-        HStack(spacing: 9) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Image(systemName: "computermouse.fill").font(.system(size: 15)).foregroundColor(.wire)
-                    Text(InputController.featureName).font(.system(size: 15, weight: .semibold))
-                    Circle().fill(tone).frame(width: 6, height: 6).padding(.leading, 2)
-                    Text(status).font(.system(size: 12, weight: .medium)).foregroundColor(next != nil ? tone : .sub)
-                }.lineLimit(1)
-                if input.editingPreview || !input.message.isEmpty || testing || (!input.active && input.runningSession) || next != nil {
-                    Text(detail).font(.system(size: 12)).foregroundColor(.sub)
-                        .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 10) {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(InputController.featureName).font(.system(size: 13, weight: .semibold))
+                HStack(spacing: 5) {
+                    Circle().fill(tone).frame(width: 6, height: 6)
+                    Text(status).font(.system(size: 11.5)).foregroundColor(next != nil ? tone : .low)
                 }
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            }.lineLimit(1).fixedSize()
             if let action = next {
                 Button {
                     perform(action)
@@ -77,11 +72,14 @@ struct DriverStatusBar: View {
                 }.buttonStyle(.plain).fixedSize()
                     .help(action == .grant ? "前往系统设置中的「\(PermissionHelper.Permission.accessibility.name)」" : input.hint)
             }
-            PanelSwitch(title: InputController.featureName, isOn: Binding(
-                get: { !input.editingPreview && input.requested }, set: { input.setRequested($0) }))
-                .disabled(input.switching || input.editingPreview)
-                .help(input.editingPreview ? input.hint : "控制所有鼠标的按键映射和平滑滚动")
-                .accessibilityValue(status)
-        }.padding(.horizontal, 20).padding(.top, 11).padding(.bottom, 4).help(input.hint)
+            PanelSwitch(
+                title: InputController.featureName,
+                isOn: Binding(
+                    get: { !input.editingPreview && input.requested }, set: { input.setRequested($0) })
+            )
+            .disabled(input.switching || input.editingPreview)
+            .help(input.editingPreview ? input.hint : "控制所有鼠标的按键映射和平滑滚动")
+            .accessibilityValue(status)
+        }.fixedSize().help(detail).accessibilityHint(detail)
     }
 }
