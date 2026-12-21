@@ -5,12 +5,23 @@ cd -- "${0:A:h}"
 
 # Only an unset identity selects ad hoc signing. Never silently downgrade.
 sign_identity=-
+sign_options=(--timestamp=none)
+nested_options=(--timestamp=none --preserve-metadata=identifier,entitlements,flags,runtime)
 if (( ${+KUMO_SIGN_IDENTITY} )); then
     sign_identity="$KUMO_SIGN_IDENTITY"
     if [[ -z "${sign_identity//[[:space:]]/}" || "$sign_identity" == "-" ]]; then
         print -u2 "请指定有效的 KUMO_SIGN_IDENTITY，或取消设置该变量以使用临时签名。"
         exit 1
     fi
+fi
+if [[ "${1:-}" == "--distribution" ]]; then
+    if [[ "$sign_identity" == "-" ]]; then
+        print -u2 "正式更新需要指定 KUMO_SIGN_IDENTITY。临时签名会让新版 Kumo 失去原有的授权身份。"
+        exit 1
+    fi
+    /bin/zsh Design/verify-release-signing.zsh --preflight
+    sign_options=(--timestamp --options runtime)
+    nested_options=("${sign_options[@]}" --preserve-metadata=identifier,entitlements)
 fi
 
 target="$PWD/Kumo.app"
@@ -56,8 +67,7 @@ framework="$app/Contents/Frameworks/Sparkle.framework"
 if [[ "$sign_identity" != "-" ]]; then
     version="$framework/Versions/Current"
     for item in "$version"/XPCServices/*.xpc "$version"/Autoupdate "$version"/Updater.app "$framework"; do
-        /usr/bin/codesign --force --sign "$sign_identity" --preserve-metadata=identifier,entitlements,flags,runtime \
-            --timestamp=none "$item"
+        /usr/bin/codesign --force --sign "$sign_identity" "${nested_options[@]}" "$item"
     done
 fi
 /usr/bin/codesign --verify --strict --deep "$framework"
@@ -78,8 +88,11 @@ sounds="$app/Contents/Resources/KeySounds"
 /bin/cp -R Design/Licenses Design/zh-Hans.lproj "$app/Contents/Resources/"
 /usr/bin/swift -O Design/Icon.swift "$stage/Kumo.iconset"
 /usr/bin/iconutil -c icns -o "$app/Contents/Resources/Kumo.icns" "$stage/Kumo.iconset"
-/usr/bin/codesign --sign "$sign_identity" --timestamp=none "$app"
+/usr/bin/codesign --sign "$sign_identity" "${sign_options[@]}" "$app"
 /usr/bin/codesign --verify --deep --strict "$app"
+if [[ "${1:-}" == "--distribution" ]]; then
+    /bin/zsh Design/verify-release-signing.zsh "$app"
+fi
 
 # Keep the existing bundle and its file identity for identical rebuilds.
 if [[ -x "$target/Contents/MacOS/Kumo" ]] && /usr/bin/diff --no-dereference -qr "$app" "$target" >/dev/null &&

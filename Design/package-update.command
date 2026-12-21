@@ -2,7 +2,7 @@
 # Build local release assets. Publishing to GitHub remains an explicit step.
 set -euo pipefail
 cd -- "${0:A:h:h}"
-./build.command
+./build.command --distribution
 
 plist=Kumo.app/Contents/Info.plist
 readBundleField() { /usr/bin/plutil -extract "$1" raw "$plist"; }
@@ -14,7 +14,7 @@ bundle=$(readBundleField CFBundleIdentifier)
    "$build" =~ '^[1-9][0-9]*$' && "$minimum" =~ '^[0-9]+\.[0-9]+(\.[0-9]+)?$' &&
    "$bundle" == local.mouseatlas.MouseAtlas ]] || { print -u2 "请检查正式版的版本号、构建号与应用标识。"; exit 1; }
 /usr/bin/lipo -verify_arch arm64 Kumo.app/Contents/MacOS/Kumo
-/usr/bin/codesign --verify --deep --strict Kumo.app
+/bin/zsh Design/verify-release-signing.zsh Kumo.app
 tools=(.build/artifacts/*/Sparkle/bin(N/))
 (( ${#tools} == 1 )) || { print -u2 "请检查 SwiftPM 的 Sparkle 工具目录。"; exit 1; }
 bin="$PWD/$tools[1]"

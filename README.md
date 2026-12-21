@@ -225,7 +225,9 @@ SwiftPM 将纯逻辑、macOS 硬件访问、应用宿主分成三个目标。依
 
 **旧版出现「GitHub 请求次数已达上限」时**，v1.5.0 和 v1.6.0 用户可以等待[当前网络的匿名额度](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)恢复后再点「检查更新」，也可以直接从[最新正式发布页](https://github.com/DrinkaiLee/Kumo/releases/latest)下载 Apple 芯片版 ZIP。完全退出旧版，解压并替换「应用程序」中的 Kumo.app，保留已有配置。v1.4.0 及更早版本需要先手动安装一次。
 
-Sparkle 验证更新清单和压缩包的签名。macOS 另行依据[应用的代码签名身份](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac)识别应用。当前版本采用临时签名，安装后系统仍可能要求重新授予辅助功能或输入监控权限。
+Sparkle 验证更新清单和压缩包的签名。macOS 另行依据[应用的代码签名身份](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac)识别应用。v1.5.0 至 v1.6.1 的安装包采用临时签名。升级这些版本，或首次转到固定的 Developer ID 签名时，系统可能需要重新确认权限。
+
+**更新后按键映射失效时**，打开 Kumo 的「设置 → 隐私与安全」，只处理显示「去授权」的项目。若「输入监控」中的 Kumo 已开启，先完全退出并重开 Kumo。仍未恢复时，在系统设置中关闭再开启 Kumo 的输入监控，按提示退出并重新打开。如果旧条目仍然无效，只移除「输入监控」列表里的 Kumo，点「＋」重新选择 `/Applications/Kumo.app`。回到 Kumo 查看授权状态。保留其他应用和其他权限。
 
 ## 构建与检查
 
@@ -239,8 +241,10 @@ Sparkle 验证更新清单和压缩包的签名。macOS 另行依据[应用的�
 
 ### 发布在线更新
 
+正式更新使用同一 Apple 开发团队签发的 Developer ID Application 证书，保持标识 `local.mouseatlas.MouseAtlas`。首次配置时，将该团队的 10 位 Team ID 单独写入 `Design/ReleaseTeamID.txt` 并纳入版本控制。运行 `security find-identity -v -p codesigning` 核对本机证书。证书续期后只需更新构建机上的证书指纹，保留团队编号。切换团队可能导致用户需要重新授权。
+
 1. 在 `Design/Info.plist` 中同时递增三段式版本号 `CFBundleShortVersionString` 和整数构建号 `CFBundleVersion`。GitHub 版本比较使用前者，Sparkle 使用后者。
-2. 在持有更新签名密钥的发布机上运行 `./Design/package-update.command`。脚本使用钥匙串账户 `DrinkaiLee.Kumo.updates`，校对应用内的公钥后生成并验证签名文件。按 [Sparkle 发布指南](https://sparkle-project.org/documentation/publishing/) 妥善保管签名密钥及离线备份，私钥不能提交到仓库或上传至发布页。
+2. 在持有两种签名密钥的发布机上运行 `KUMO_SIGN_IDENTITY="证书的 40 位 SHA-1 指纹" ./Design/package-update.command`。脚本会检查证书与团队、启用强化运行时和安全时间戳，并在打包前验证签名及应用标识。缺失或不匹配时停止，普通本地构建仍可使用临时签名。脚本另用钥匙串账户 `DrinkaiLee.Kumo.updates` 校对应用内的公钥并签署更新。按 [Sparkle 发布指南](https://sparkle-project.org/documentation/publishing/) 妥善保管签名密钥及离线备份，私钥不能提交到仓库或上传至发布页。Apple 公证需[单独完成](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
 3. 创建名为 `vX.Y.Z` 的 GitHub Release 草稿，上传脚本输出目录中的 `Kumo-vX.Y.Z-macOS-arm64.zip`、`appcast.xml` 和 `SHA256SUMS.txt`。保持原始文件名与内容，核对后发布为最新正式版。脚本只生成本地文件。
 4. 每次正式更新都在 GitHub 发布。发布后核对最新版本、标签与源码提交，重新下载公开文件，执行 `shasum -a 256 -c SHA256SUMS.txt`，并验证应用能识别新版本和安装包。
 
