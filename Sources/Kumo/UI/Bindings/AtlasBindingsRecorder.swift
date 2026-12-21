@@ -6,6 +6,7 @@ import SwiftUI
 struct AtlasBindingsRecorder: NSViewRepresentable {
     let mode: KeyRecordingMode
     var title: String = "录制"
+    var localKeyboard = false
     var validation: (InputEvent) -> String? = { _ in nil }
     var onProblem: (String) -> Void
     var onResult: (InputEvent) -> Void
@@ -23,7 +24,7 @@ struct AtlasBindingsRecorder: NSViewRepresentable {
     }
     func updateNSView(_ view: NSButton, context: Context) {
         context.coordinator.owner = self
-        if !context.coordinator.recorder.isRecording { view.title = title }
+        if !context.coordinator.capturing { view.title = title }
         view.isEnabled = context.environment.isEnabled
     }
     static func dismantleNSView(_ view: NSButton, coordinator: Coordinator) {
@@ -32,8 +33,12 @@ struct AtlasBindingsRecorder: NSViewRepresentable {
     }
     final class Coordinator: NSObject, KeyRecorderDelegate {
         private static weak var active: Coordinator?
+        static func cancelActive() { active?.cancel() }
         var owner: AtlasBindingsRecorder
         let recorder = KeyRecorder()
+        private var monitor: Any?
+        private var timeout: Timer?
+        var capturing: Bool { monitor != nil || recorder.isRecording }
         private weak var source: NSButton?
         private var pending: InputEvent?
         private var problem: String?
@@ -43,12 +48,12 @@ struct AtlasBindingsRecorder: NSViewRepresentable {
             recorder.delegate = self
         }
         @objc func start(_ sender: NSButton) {
-            if recorder.isRecording {
+            if capturing {
                 cancel()
                 return
             }
             guard let window = sender.window else { return }
-            guard AXIsProcessTrusted() else {
+            guard owner.localKeyboard || AXIsProcessTrusted() else {
                 owner.onProblem("录制需要「\(PermissionHelper.Permission.accessibility.name)」权限。也可以从菜单手动选择。")
                 return
             }
@@ -64,11 +69,38 @@ struct AtlasBindingsRecorder: NSViewRepresentable {
             center.addObserver(self, selector: #selector(leave), name: NSWindow.willCloseNotification, object: window)
             center.addObserver(
                 self, selector: #selector(leave), name: NSWindow.willMiniaturizeNotification, object: window)
+            if owner.localKeyboard {
+                center.addObserver(self, selector: #selector(leave), name: NSWindow.didResignKeyNotification, object: window)
+                recordInEditor(window)
+                return
+            }
             recorder.startRecording(from: sender, mode: owner.mode)
             if !recorder.isRecording {
                 cancel()
                 owner.onProblem("无法开始录制，请检查「\(PermissionHelper.Permission.accessibility.name)」权限。")
             }
+        }
+        /// Capture only the next key in this sheet. Do not start a global
+        /// event tap or ask for permissions in the independent preview.
+        private func recordInEditor(_ window: NSWindow) {
+            onRecordingStarted(recorder)
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
+                guard let self, let window, window.isKeyWindow, event.window === window else { return event }
+                if event.isARepeat { return nil }
+                if event.keyCode == 53 {
+                    self.cancel()
+                    return nil
+                }
+                guard let cg = event.cgEvent else { return event }
+                let input = InputEvent(type: .keyboard, code: event.keyCode,
+                    modifiers: CGEventFlags(rawValue: cg.flags.rawValue & KeyCode.modifiersMask),
+                    phase: .down, source: .cgEvent(cg), device: nil)
+                self.finish()
+                if let issue = self.owner.validation(input) { self.owner.onProblem(issue) }
+                else { self.owner.onResult(input) }
+                return nil
+            }
+            timeout = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in self?.cancel() }
         }
         @objc private func leave(_ notification: Notification) { cancel() }
         func cancel() {
@@ -78,12 +110,20 @@ struct AtlasBindingsRecorder: NSViewRepresentable {
             finish()
         }
         private func finish() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            timeout?.invalidate()
+            timeout = nil
             NotificationCenter.default.removeObserver(self)
             if Self.active === self { Self.active = nil }
             source?.title = owner.title
+            source?.bezelColor = nil
             source = nil
         }
-        func onRecordingStarted(_ recorder: KeyRecorder) { source?.title = "录制中" }
+        func onRecordingStarted(_ recorder: KeyRecorder) {
+            source?.title = "录制中"
+            source?.bezelColor = .controlAccentColor
+        }
         func validateRecordedEvent(_ recorder: KeyRecorder, event: InputEvent) -> Bool {
             problem = owner.validation(event)
             return problem == nil
@@ -100,6 +140,8 @@ struct AtlasBindingsRecorder: NSViewRepresentable {
             if let note { owner.onProblem(note) } else if didRecord, let event { owner.onResult(event) }
         }
         deinit {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            timeout?.invalidate()
             recorder.delegate = nil
             recorder.stopRecording()
             NotificationCenter.default.removeObserver(self)
@@ -108,6 +150,7 @@ struct AtlasBindingsRecorder: NSViewRepresentable {
 }
 
 struct AtlasHotkeyButton: View {
+    let title: String
     @Binding var hotkey: ScrollHotkey?
     var conflicts: [ScrollHotkey] = []
     var standardButtonCount: Int = 5
@@ -161,16 +204,26 @@ struct AtlasHotkeyButton: View {
                     }
                 }
             } label: {
-                Text(AtlasBindingLabel.hotkey(hotkey))
+                HStack(spacing: 8) {
+                    Text(title).font(.system(size: 13)).frame(width: 72, alignment: .leading)
+                    HStack(spacing: 5) {
+                        Text(AtlasBindingLabel.hotkey(hotkey)).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.sub)
+                    }.font(.system(size: 12, weight: .medium)).padding(.horizontal, 9)
+                        .frame(maxWidth: .infinity).frame(height: 29)
+                        .background(Color.inset, in: RoundedRectangle(cornerRadius: 7))
+                }
             }
-            .menuStyle(.borderlessButton).font(.system(size: 12, weight: .medium))
-            .tint(.ink).padding(.horizontal, 6).frame(maxWidth: .infinity).frame(height: 29)
-            .background(Color.inset, in: RoundedRectangle(cornerRadius: 6))
-            AtlasBindingsRecorder(
-                mode: .singleKey, validation: { objection(recordedHotkey($0)) },
-                onProblem: { notice.problem = $0 }, onResult: { set(recordedHotkey($0)) }
-            )
-            .frame(width: 50, height: 28)
+            .panelMenu().accessibilityLabel(title).accessibilityValue(AtlasBindingLabel.hotkey(hotkey))
+            if !LaunchOptions.editablePreview {
+                AtlasBindingsRecorder(
+                    mode: .singleKey, validation: { objection(recordedHotkey($0)) },
+                    onProblem: { notice.problem = $0 }, onResult: { set(recordedHotkey($0)) }
+                )
+                .frame(width: 60, height: 28)
+            }
         }
         .alert(
             "设置滚轮按键", isPresented: Binding(get: { !notice.problem.isEmpty }, set: { if !$0 { notice.problem = "" } })

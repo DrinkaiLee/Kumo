@@ -39,8 +39,8 @@ final class InputEngine {
     var testing = false { didSet { if installed { LogiCenter.shared.registry.deviceProfilesChanged() } } }
     var hasHIDFallback: Bool { pointer.hasHIDFallback }
     var ready: Bool { installed && AtlasEventGate.isRunning }
+    func repair() -> Bool { installed && AtlasEventGate.repair() }
 
-    func authorizationChanged() { if installed { pointer.setEnabled(true) } }
     func update(_ mice: [DetectedMouse], selected: DetectedMouse?, shelf: ProfileShelf) {
         pointer.update(mice)
         self.selected = selected?.profileID
@@ -207,8 +207,14 @@ final class InputEngine {
         }
         LogiUsageBootstrap.refreshAll()
         installed = true
-        ScrollCore.shared.enable()
-        ButtonCore.shared.enable()
+        let keyboard: Bool
+        if #available(macOS 27.3, *) {
+            keyboard = ButtonProbe.inputMonitoringGranted
+        } else {
+            keyboard = true
+        }
+        ScrollCore.shared.enable(keyboard: keyboard)
+        ButtonCore.shared.enable(keyboard: keyboard)
         guard AtlasEventGate.isRunning else {
             stop()
             return false

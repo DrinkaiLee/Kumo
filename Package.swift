@@ -8,7 +8,8 @@ let package = Package(
         .target(name: "AtlasCore"),
         .target(name: "AtlasHardware", dependencies: ["AtlasCore"]),
         .executableTarget(
-            name: "Kumo", dependencies: ["AtlasHardware", "AtlasCore"], resources: [.copy("Mice")]),
+            name: "Kumo", dependencies: ["AtlasHardware", "AtlasCore"],
+            resources: [.copy("Mice"), .copy("KeySounds")]),
         .testTarget(name: "KumoTests", dependencies: ["AtlasHardware", "AtlasCore"]),
     ]
 )

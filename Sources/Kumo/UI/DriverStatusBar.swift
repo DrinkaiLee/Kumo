@@ -28,6 +28,7 @@ struct DriverStatusBar: View {
         return input.active ? .green : .sub
     }
     private var detail: String {
+        if input.editingPreview { return input.hint }
         if !input.message.isEmpty { return input.message }
         if input.switching { return "正在等待旧工具退出…" }
         if !input.requested { return "所有鼠标已暂停，仍可编辑和测试。" }
@@ -35,7 +36,7 @@ struct DriverStatusBar: View {
         switch next {
         case .grant: return "授权后自动启用。"
         case .switchTool: return "其他滚动工具正在运行。"
-        case .retry: return "增强未能启动，请重试。"
+        case .retry: return input.hint
         case .resumeDevice: return "当前鼠标的配置已暂停。"
         case nil: break
         }
@@ -56,11 +57,11 @@ struct DriverStatusBar: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: "computermouse.fill").font(.system(size: 15)).foregroundColor(.wire)
-                    Text("鼠标增强").font(.system(size: 15, weight: .semibold))
+                    Text(InputController.featureName).font(.system(size: 15, weight: .semibold))
                     Circle().fill(tone).frame(width: 6, height: 6).padding(.leading, 2)
                     Text(status).font(.system(size: 12, weight: .medium)).foregroundColor(next != nil ? tone : .sub)
                 }.lineLimit(1)
-                if !input.message.isEmpty || testing || (!input.active && input.runningSession) || next != nil {
+                if input.editingPreview || !input.message.isEmpty || testing || (!input.active && input.runningSession) || next != nil {
                     Text(detail).font(.system(size: 12)).foregroundColor(.sub)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -76,9 +77,10 @@ struct DriverStatusBar: View {
                 }.buttonStyle(.plain).fixedSize()
                     .help(action == .grant ? "前往系统设置中的「\(PermissionHelper.Permission.accessibility.name)」" : input.hint)
             }
-            Toggle("鼠标增强", isOn: Binding(get: { input.requested }, set: { input.setRequested($0) }))
-                .toggleStyle(.switch).labelsHidden().controlSize(.small)
-                .disabled(input.switching).help("控制所有鼠标的按键与滚动增强")
+            PanelSwitch(title: InputController.featureName, isOn: Binding(
+                get: { !input.editingPreview && input.requested }, set: { input.setRequested($0) }))
+                .disabled(input.switching || input.editingPreview)
+                .help(input.editingPreview ? input.hint : "控制所有鼠标的按键映射和平滑滚动")
                 .accessibilityValue(status)
         }.padding(.horizontal, 20).padding(.top, 11).padding(.bottom, 4).help(input.hint)
     }

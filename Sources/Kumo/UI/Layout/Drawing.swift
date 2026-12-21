@@ -41,7 +41,9 @@ struct WireDrawing {
         color.setStroke()
         path.stroke()
     }
-    func drawShell(scale: Double = 1.0) {
+    // The base plate contains no dynamic labels, feedback or selection.
+    // The supplied graphics context can also be a background bitmap.
+    func drawShell(in c: CGContext, scale: Double = 1.0) {
         let styles: [(Int, Double, Double)] =
             isDark
             ? [
@@ -60,12 +62,10 @@ struct WireDrawing {
             hidden.addLine(to: l.b)
         }
         for l in frame.visible {
-            let active = l.key.map(keys.contains) ?? false
-            let bin = bins[active ? Ink.selected.rawValue : l.ink.rawValue]
+            let bin = bins[l.ink.rawValue]
             bin.move(to: l.a)
             bin.addLine(to: l.b)
         }
-        guard let c = NSGraphicsContext.current?.cgContext else { return }
         c.saveGState()
         defer { c.restoreGState() }
         c.setLineCap(.round)
@@ -76,8 +76,11 @@ struct WireDrawing {
             c.addPath(hidden)
             c.strokePath()
         }
-        for outline in frame.outlines() {
-            path(outline, color: NSColor(rgb: isDark ? 0xD4EBFF : 0x142C48), width: 1.32 * weight)
+        c.setStrokeColor(NSColor(rgb: isDark ? 0xD4EBFF : 0x142C48).cgColor)
+        c.setLineWidth(1.32 * weight)
+        for outline in frame.outlines() where !outline.isEmpty {
+            c.addLines(between: outline)
+            c.strokePath()
         }
         for (i, bin) in bins.enumerated() where !bin.isEmpty {
             let (rgb, w, alpha) = styles[i]
@@ -86,6 +89,20 @@ struct WireDrawing {
             c.addPath(bin)
             c.strokePath()
         }
+    }
+
+    func highlight(in c: CGContext) {
+        guard !keys.isEmpty else { return }
+        c.saveGState()
+        defer { c.restoreGState() }
+        c.setLineCap(.round)
+        c.setStrokeColor(accent.cgColor)
+        c.setLineWidth((isDark ? 2.25 : 2.35) * (increasedContrast ? 1.3 : 1))
+        for line in frame.visible where line.key.map(keys.contains) == true {
+            c.move(to: line.a)
+            c.addLine(to: line.b)
+        }
+        c.strokePath()
     }
 
     func tags() -> [Tag] {

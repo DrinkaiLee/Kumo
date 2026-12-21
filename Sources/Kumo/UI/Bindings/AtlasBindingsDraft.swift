@@ -110,6 +110,9 @@ final class AtlasBindingsDraft: ObservableObject {
     }
 
     func problem(for action: String) -> String? {
+        if trigger.type == .keyboard && AtlasBindingChoice.requiresHold(action) {
+            return "请选择一次按键即可执行的动作。"
+        }
         if AtlasBindingChoice.isWheelEvent(trigger) && AtlasBindingChoice.requiresHold(action) {
             return "滚轮不支持需要按住的动作。"
         }

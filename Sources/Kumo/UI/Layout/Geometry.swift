@@ -20,12 +20,16 @@ struct Crease {
     let key: String?
 }
 struct Shell {
+    /// Optional shared camera bounds for interchangeable parts in one assembly.
+    var framing: [Point3]?
     var badges: [String: String] = [:]
     var points: [Point3] = []
     var faces: [Face] = []
     var strokes: [Edge] = []
     var creases: [Crease] = []
     var targets: [String: Point3] = [:]
+    /// Moving pieces of one control, in the same index space as faces.
+    var travelRanges: [String: [Range<Int>]] = [:]
 
     // Faces are used solely for silhouette extraction, hit tests and line occlusion.
     // Only authored seam / control curves and silhouettes are ever painted.

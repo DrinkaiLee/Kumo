@@ -18,6 +18,11 @@ enum Diagnostics {
         return file
     }
     static func runIfRequested(_ arguments: [String]) {
+        if arguments.contains("--keyboard-status") {
+            print("Keyboard mode:", LaunchOptions.editablePreview ? "preview" : "live")
+            print("Accessibility:", AXIsProcessTrusted(), "Input monitoring:", ButtonProbe.inputMonitoringGranted)
+            exit(0)
+        }
         if let i = arguments.firstIndex(of: "--validate-profile") {
             guard arguments.indices.contains(i + 1) else {
                 print("Missing .kumo.json path")

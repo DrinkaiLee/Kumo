@@ -12,7 +12,7 @@ extension ResolvedAction {
         }
     }
 
-    var canPulseForWheel: Bool {
+    var canPulse: Bool {
         guard canHandlePointerTrigger else { return false }
         switch self {
         case .mosScroll: return false
@@ -58,7 +58,7 @@ enum AtlasWheelDirection: UInt16, CaseIterable {
             guard let binding = ButtonUtils.shared.getBestMatchingBinding(for: input, in: group, where: {
                 UInt64($0.triggerEvent.modifiers) & mask == modifiers
             }), let action = ShortcutExecutor.shared.resolveAction(named: binding.systemShortcutName, binding: binding),
-                  action.canPulseForWheel else { return false }
+                  action.canPulse else { return false }
             return processor.pulse(action, modifiers: flags)
         }
 

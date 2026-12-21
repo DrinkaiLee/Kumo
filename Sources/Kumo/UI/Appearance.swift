@@ -34,6 +34,7 @@ extension EnvironmentValues {
 }
 
 private struct FloatingControls: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.staticRendering) private var snapshot
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var opaque
@@ -46,7 +47,7 @@ private struct FloatingControls: ViewModifier {
         } else {
             #if compiler(>=6.2)
                 if #available(macOS 26, *), !snapshot {
-                    content.glassEffect(.regular, in: Capsule())
+                    content.glassEffect(.clear.interactive(!reduceMotion), in: Capsule())
                 } else {
                     material(content)
                 }
@@ -59,7 +60,7 @@ private struct FloatingControls: ViewModifier {
         let dark = scheme == .dark
         return content.background {
             Capsule().fill(.thinMaterial)
-                .overlay(Capsule().fill(Color(dark ? 0x314462 : 0xF5F9FF).opacity(dark ? 0.77 : 0.4)))
+                .overlay(Capsule().fill(Color(dark ? 0x314462 : 0xF5F9FF).opacity(dark ? 0.39 : 0.18)))
                 .overlay(
                     Capsule().strokeBorder(
                         LinearGradient(
@@ -99,8 +100,17 @@ private struct PrimaryActionStyle: ViewModifier {
 }
 
 private struct GroupFill: View {
+    @AppStorage(WindowGlass.key) private var transmission = WindowGlass.standard
     @Environment(\.colorScheme) private var scheme
-    var body: some View { Color.white.opacity(scheme == .dark ? 0.065 : 0.68) }
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    var body: some View {
+        if opaque || contrast == .increased {
+            Color(nsColor: .controlBackgroundColor)
+        } else {
+            Color.white.opacity((scheme == .dark ? 0.085 : 0.235) * WindowGlass(transmission).panelStrength)
+        }
+    }
 }
 
 struct PreferenceSection<Content: View>: View {
@@ -111,62 +121,154 @@ struct PreferenceSection<Content: View>: View {
     }
 }
 
+/// One native backdrop for the whole window. Controls sample the resulting
+/// surface, while model lines, text and pointer targets stay fully opaque.
+private struct WindowBackdrop: NSViewRepresentable {
+    let strength: Double
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        if view.alphaValue != strength { view.alphaValue = strength }
+    }
+}
+
+struct WindowGlass {
+    static let key = "Kumo.appearance.transmission"
+    static let standard = 0.60
+    let tintOpacity: Double
+    let backdropOpacity: Double
+    let panelStrength: Double
+
+    init(_ value: Double) {
+        let amount = value.isFinite ? min(1, max(0, value)) : Self.standard
+        // Preserve the original appearance through the default detent. Only
+        // the upper range thins the system material and the inspector washes.
+        let extra = max(0, amount - Self.standard) / (1 - Self.standard)
+        tintOpacity = 0.39 - 0.35 * amount - 0.03 * extra
+        backdropOpacity = 1 - 0.32 * extra
+        panelStrength = 1 - 0.42 * extra
+    }
+}
+
+enum AppTheme: String, CaseIterable {
+    case light, dark, system
+
+    static let key = "Kumo.appearance.theme"
+
+    static func saved(in defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: key).flatMap(Self.init(rawValue:)) ?? .system
+    }
+
+    var title: String {
+        switch self {
+        case .light: return "亮色"
+        case .dark: return "暗色"
+        case .system: return "跟随系统"
+        }
+    }
+
+    var appearance: NSAppearance? {
+        switch self {
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        case .system: return nil
+        }
+    }
+}
+
+struct AppearancePreferences: View {
+    @AppStorage(AppTheme.key) private var theme: AppTheme = .system
+    @AppStorage(WindowGlass.key) private var transmission = WindowGlass.standard
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    var body: some View {
+        PreferenceSection {
+            HStack {
+                Text("主题").font(.system(size: 13.5, weight: .medium))
+                Spacer()
+                let themes = AppTheme.allCases
+                GlassSegments(
+                    title: "主题", labels: themes.map(\.title),
+                    selected: themes.firstIndex(of: theme), step: 76
+                ) { theme = themes[$0] }
+                .onChange(of: theme) { selection in NSApp.appearance = selection.appearance }
+            }
+            Divider()
+            HStack {
+                Text("玻璃透光度").font(.system(size: 13.5, weight: .medium))
+                Spacer()
+                if opaque || contrast == .increased {
+                    Text("跟随辅助功能").font(.caption).foregroundColor(.sub)
+                } else {
+                    Text(transmission, format: .percent.precision(.fractionLength(0)))
+                        .font(.system(size: 12, weight: .medium)).monospacedDigit().foregroundColor(.sub)
+                    Button("恢复默认") { transmission = WindowGlass.standard }
+                        .buttonStyle(PanelButtonStyle()).foregroundColor(.wire).font(.system(size: 12))
+                        .disabled(abs(transmission - WindowGlass.standard) < 0.001)
+                }
+            }
+            if opaque || contrast == .increased {
+                Text("系统已开启降低透明度或增强对比度，窗口使用实色背景。")
+                    .font(.system(size: 12)).foregroundColor(.sub).fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(spacing: 10) {
+                    Text("柔雾")
+                    Slider(value: $transmission, in: 0...1, step: 0.05)
+                        .controlSize(.small).accessibilityLabel("玻璃透光度")
+                    Text("通透")
+                }.font(.system(size: 12)).foregroundColor(.sub)
+            }
+        }
+    }
+}
+
 struct WorkspaceBackground: View {
-    @Environment(\.colorScheme) private var scheme
+    @AppStorage(WindowGlass.key) private var transmission = WindowGlass.standard
+    @Environment(\.staticRendering) private var snapshot
+    @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        GeometryReader { geo in
-            let dark = scheme == .dark
-            let radius = max(geo.size.width, geo.size.height)
-            ZStack {
-                Color(dark ? 0x101A2B : 0xF2F7FD)
-                if contrast != .increased {
-                    RadialGradient(
-                        colors: [Color(dark ? 0x123950 : 0xC7E8FA), .clear],
-                        center: UnitPoint(x: 0.0, y: 0.92), startRadius: 0, endRadius: radius * 0.58)
-                    RadialGradient(
-                        colors: [Color(dark ? 0x25395D : 0xC0D9FF), .clear],
-                        center: UnitPoint(x: 0.74, y: -0.12), startRadius: 0, endRadius: radius * 0.64)
-                    RadialGradient(
-                        colors: [Color(dark ? 0x17202E : 0xFFFFFF), .clear],
-                        center: UnitPoint(x: 0.35, y: 0.53), startRadius: 0, endRadius: radius * 0.4)
-                    Canvas { ctx, size in
-                        var path = Path()
-                        for x in stride(from: 14, to: size.width, by: 24) {
-                            for y in stride(from: 14, to: size.height, by: 24) {
-                                path.addEllipse(in: CGRect(x: x, y: y, width: 1.35, height: 1.35))
-                            }
-                        }
-                        ctx.fill(path, with: .color(Color(dark ? 0xD8EEFF : 0x315C80).opacity(dark ? 0.115 : 0.14)))
-                    }.mask(
-                        LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .top, endPoint: .bottom))
-                }
+        Group {
+            if opaque || contrast == .increased {
+                Color.panel
+            } else if snapshot {
+                Color.paper
+            } else {
+                let glass = WindowGlass(transmission)
+                WindowBackdrop(strength: glass.backdropOpacity).overlay(Color.paper.opacity(glass.tintOpacity))
             }
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
+/// Share the window's blur across both columns. Reserve refractive glass for
+/// the small interactive controls instead of stacking full-window passes.
 struct InspectorBackground: View {
+    @AppStorage(WindowGlass.key) private var transmission = WindowGlass.standard
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    private let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        let dark = scheme == .dark
-        Group {
-            if opaque || contrast == .increased {
-                shape.fill(Color.panel)
-            } else {
-                shape.fill(.regularMaterial)
-                    .overlay(shape.fill(Color(dark ? 0x18222F : 0xF4F7FA).opacity(dark ? 0.42 : 0.52)))
-            }
-        }.overlay(
-            shape.strokeBorder(
-                contrast == .increased ? Color.primary : .white.opacity(dark ? 0.15 : 0.9),
-                lineWidth: contrast == .increased ? 1 : 0.8)
-        )
-        .shadow(color: Color.black.opacity(dark ? 0.14 : 0.07), radius: 15, y: 5)
-        .allowsHitTesting(false)
+        if opaque || contrast == .increased {
+            shape.fill(Color.panel).overlay(shape.strokeBorder(Color.primary.opacity(0.48), lineWidth: 1))
+        } else {
+            let dark = scheme == .dark
+            let opacity = (dark ? 0.16 : 0.22) * WindowGlass(transmission).panelStrength
+            shape.fill((dark ? Color.black : Color.white).opacity(opacity))
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(dark ? 0.18 : 0.68), Color.rule.opacity(0.30)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8))
+        }
     }
 }

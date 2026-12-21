@@ -107,20 +107,24 @@ final class PermissionHelper {
             window.delegate = self
             window.isReleasedWhenClosed = false
             window.title = permission.usesAppMenu ? "Kumo · 授权" : "Kumo · " + permission.name
-            window.level = .floating
+            // The card belongs beside System Settings only while granting access.
+            window.level = .normal
             window.hidesOnDeactivate = false
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            window.collectionBehavior = [.moveToActiveSpace, .transient]
             window.isMovable = true
             window.contentView = content
             lastPlacement = nil
             if openSettings { permission.openSettings() }
             reposition()
-            window.orderFrontRegardless()
+            window.orderFront(nil)
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(frontApplicationChanged(_:)),
+                name: NSWorkspace.didActivateApplicationNotification, object: nil)
             // Settings can open asynchronously or move to another display.
             let follow = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self, weak window] _ in
                 Task { @MainActor [weak window] in
                     guard let self, let window, self.panel === window else { return }
-                    if permission.usesAppMenu && permission.granted {
+                    if permission.granted {
                         window.close()
                     } else {
                         self.reposition()
@@ -129,6 +133,14 @@ final class PermissionHelper {
             }
             follow.tolerance = 0.08
             timer = follow
+        }
+
+        @objc private func frontApplicationChanged(_ notification: Notification) {
+            guard let front = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                front.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                front.bundleIdentifier != "com.apple.systempreferences"
+            else { return }
+            close()
         }
 
         private func reposition() {
@@ -170,6 +182,8 @@ final class PermissionHelper {
 
         func windowWillClose(_ notification: Notification) {
             guard notification.object as? NSWindow === panel else { return }
+            NSWorkspace.shared.notificationCenter.removeObserver(
+                self, name: NSWorkspace.didActivateApplicationNotification, object: nil)
             timer?.invalidate()
             timer = nil
             panel?.contentView = nil
@@ -227,7 +241,7 @@ private struct PermissionCard: View {
             Text(instruction).font(.system(size: 13, weight: .medium)).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true).frame(height: 57, alignment: .topLeading)
             if permission.usesAppMenu {
-                Text(status.granted ? "全局鼠标增强现可使用此权限。" : "没看到？点「选取App…」查找 Kumo。")
+                Text(status.granted ? "\(InputController.featureName)已获得此权限。" : "没看到？点「选取App…」查找 Kumo。")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

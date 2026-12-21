@@ -3,11 +3,34 @@ import AtlasHardware
 
 struct LaunchOptions {
     let arguments: [String]
+
+    // A launch argument must never turn a production install into a writable
+    // fixture session. Only the separately signed preview has this identity.
+    static let editablePreview = Bundle.main.bundleIdentifier == "local.kumo.KumoEditPreview"
+
+    static func sampleDevices(_ fixture: String = "both") -> [DetectedMouse] {
+        let models = [("g304", 0xc53f, "G304 LIGHTSPEED"), ("g502", 0xc547, "G502 X LIGHTSPEED")]
+        return models.filter { fixture == "both" || $0.0 == fixture }.map { m in
+            DeviceDiscovery.identify(
+                id: m.0, vendorID: 0x046d, productID: m.1, product: "USB Receiver", transport: "USB",
+                buttons: 16, pairedName: m.2)
+        }
+    }
+
     func value(_ key: String) -> String? {
         guard let i = arguments.firstIndex(of: key), i + 1 < arguments.count else { return nil }
         return arguments[i + 1]
     }
     var output: String? { value("--snapshot") }
+    func selectKeyboard(in state: AtlasState) {
+        guard value("--workspace") == "keyboard" else { return }
+        state.selectWorkspace(.keyboard)
+        if let raw = value("--layer"), let layer = KeyboardLayer(rawValue: raw) {
+            state.keyboardView.show(layer)
+        }
+        if let raw = value("--switch"), let kind = SwitchKind(rawValue:raw) { state.keyboardView.kind = kind }
+        if arguments.contains("--expand") { state.keyboardView.toggleExpansion() }
+    }
     func render(in window: NSWindow, state: AtlasState) {
         if let output {
             if let file = value("--profile") {
@@ -20,16 +43,10 @@ struct LaunchOptions {
                     print(error.localizedDescription)
                     exit(2)
                 }
-            } else if arguments.contains("--offline") {
+            } else if arguments.contains("--offline") || value("--workspace") == "keyboard" {
                 state.apply([])
             } else if let fixture = value("--fixture"), ["g304", "g502", "both"].contains(fixture) {
-                let models = [("g304", 0xc53f, "G304 LIGHTSPEED"), ("g502", 0xc547, "G502 X LIGHTSPEED")]
-                state.apply(
-                    models.filter { fixture == "both" || $0.0 == fixture }.map { m in
-                        DeviceDiscovery.identify(
-                            id: m.0, vendorID: 0x046d, productID: m.1, product: "USB Receiver", transport: "USB",
-                            buttons: 16, pairedName: m.2)
-                    })
+                state.apply(Self.sampleDevices(fixture))
             } else if arguments.contains("--generic") {
                 state.apply([
                     DeviceDiscovery.identify(
@@ -63,13 +80,20 @@ struct LaunchOptions {
                 }
                 state.showModel(model)
             }
+            if value("--workspace") == "keyboard" {
+                selectKeyboard(in: state)
+                state.keyboardView.prepare(synchronously: true)
+            }
             if let pose = value("--pose"), let preset = Pose.allCases.first(where: { String(describing: $0) == pose }) {
-                state.setView(preset)
+                state.selectCamera(preset)
             }
             if arguments.contains("--panel"), let tab = value("--panel") {
                 state.tab = tab == "scroll" ? .scroll : (tab == "settings" ? .preferences : .layout)
             }
-            if let id = value("--key") { state.select(id, fromList: true) }
+            if let id = value("--key") {
+                state.locate(id, fromList: true)
+                state.hover = id
+            }
             if value("--fixture") != nil && arguments.contains("--sample-status") && state.supportsReceiverStatus {
                 state.sample(1600, 1)
             }
@@ -81,7 +105,7 @@ struct LaunchOptions {
                 state.event("G4", false)
                 state.sample(1200, 1)
             }
-            if arguments.contains("--no-labels") { state.labels = false }
+            if arguments.contains("--no-labels") { state.toggleLabels() }
             if arguments.contains("--no-grid") { state.grid = false }
             if arguments.contains("--no-xray") { state.hidden = false }
             if arguments.contains("--wheel") { state.more = true }
@@ -93,7 +117,7 @@ struct LaunchOptions {
                 guard let data = bitmap.representation(using: .png, properties: [:]) else { exit(2) }
                 do {
                     try data.write(to: URL(fileURLWithPath: output))
-                    print(state.heading, state.linkName, view.bounds.size)
+                    print(state.workspace == .keyboard ? "ANSI 104" : state.heading, view.bounds.size)
                 } catch {
                     print(error)
                     exit(2)

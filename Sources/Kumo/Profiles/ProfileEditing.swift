@@ -29,6 +29,17 @@ extension InputController {
                 self.change { _ in target[keyPath: path] = value }
             })
     }
+    func restoreScrollParameters() {
+        guard !bypass, selectedRule?.inherit != true else { return }
+        let defaults = OPTIONS_SCROLL_DEFAULT()
+        change { profile in
+            let value = profile.effective(scope)
+            value.step = defaults.step
+            value.speed = defaults.speed
+            value.duration = defaults.duration
+            value.deadZone = defaults.deadZone
+        }
+    }
     func editBindings(_ values: [ButtonBinding]) {
         change { $0.setActions(values, scope) }
     }

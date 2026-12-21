@@ -7,6 +7,9 @@ import SwiftUI
 /// Each visible mouse has its own profile. Only the event engine can select
 /// another profile for routing; that never changes what the user is editing.
 final class InputController: NSObject, ObservableObject {
+    static let featureName = "鼠标优化"
+    let keyboard = KeyboardMode()
+    let keyboardBindings = KeyboardBindings()
     private let engine = InputEngine()
     private let hub = LightspeedHub()
     private var connected = [DetectedMouse]()
@@ -39,6 +42,15 @@ final class InputController: NSObject, ObservableObject {
         hub.configure(desired)
     }
     private lazy var shelf = ProfileShelf()
+    // Editable previews use an independent defaults domain, never the
+    // driver's profile store, imported preferences or receiver subscriptions.
+    private var previewProfiles: ProfileShelf?
+    var editingPreview: Bool { previewProfiles != nil }
+    func preparePreview(defaults: UserDefaults) {
+        precondition(!runningSession && device == nil)
+        previewProfiles = ProfileShelf(defaults: defaults, inherited: nil)
+        keyboardBindings.load(defaults, preview: true)
+    }
     private let prefs = UserDefaults.standard
     private let wanted = "MouseAtlas.enhanced.v2"
     private let hideKey = "MouseAtlas.hideItem"
@@ -47,6 +59,7 @@ final class InputController: NSObject, ObservableObject {
     private var mainWindowClosed = false
     @Published private(set) var requested = true
     @Published private(set) var startupFailed = false
+    private var recovery = DriverRecovery()
     private var deadline: Date?
     private var oldApp: URL?
     @Published var editor: KeySelection?
@@ -87,7 +100,10 @@ final class InputController: NSObject, ObservableObject {
             device = mouse
             // Screenshot fixtures use real model IDs. Never render the owner's
             // stored bindings or app rules into a non-interactive preview.
-            preset = mouse.map { runningSession ? shelf.get($0) : DevicePreset.fresh(for: $0) } ?? DevicePreset()
+            preset = mouse.map {
+                if runningSession { return shelf.get($0) }
+                return previewProfiles?.get($0) ?? DevicePreset.fresh(for: $0)
+            } ?? DevicePreset()
         }
         guard runningSession else { return }
         connected = available
@@ -95,7 +111,6 @@ final class InputController: NSObject, ObservableObject {
         engine.update(available, selected: mouse, shelf: shelf)
         syncSubscriptions()
         if shelf.failure { message = "有一份配置未能读取，已保留原始备份。" }
-        startupFailed = false
         refresh()
     }
     func chooseScope(_ path: String?) {
@@ -106,6 +121,10 @@ final class InputController: NSObject, ObservableObject {
         guard let device else { return }
         objectWillChange.send()
         body(preset)
+        guard runningSession else {
+            previewProfiles?.save(preset, device: device)
+            return
+        }
         shelf.save(preset, device: device)
         engine.changed(device, profile: preset)
         syncSubscriptions()
@@ -120,7 +139,7 @@ final class InputController: NSObject, ObservableObject {
         }
     }
     func reset(fromExisting: Bool) {
-        guard let device else { return }
+        guard let device, !fromExisting || runningSession else { return }
         let external = fromExisting ? PreferenceBridge.values() : nil
         if fromExisting && external == nil {
             message = "未找到兼容的配置。"
@@ -128,7 +147,9 @@ final class InputController: NSObject, ObservableObject {
         }
         let alert = NSAlert()
         alert.messageText = fromExisting ? "重新导入 \(device.name) 的配置？" : "重置 \(device.name) 的配置？"
-        alert.informativeText = "会替换这款鼠标的滚动、按键和应用规则。其他设备的配置保持不变。"
+        alert.informativeText = editingPreview
+            ? "只会重置这款鼠标在编辑预览中的滚动、按键和应用规则。正式版配置保持不变。"
+            : "会替换这款鼠标的滚动、按键和应用规则。其他设备的配置保持不变。"
         alert.addButton(withTitle: fromExisting ? "导入" : "重置")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn, self.device?.id == device.id else { return }
@@ -143,8 +164,10 @@ final class InputController: NSObject, ObservableObject {
         }
     }
     func begin() {
-        guard !runningSession else { return }
+        guard !runningSession, !editingPreview else { return }
         runningSession = true
+        keyboard.start(preview: false, defaults: prefs)
+        keyboardBindings.load(prefs, preview: false)
         engine.hardware = hub
         hub.onChange = { [weak self] in self?.objectWillChange.send() }
         hub.onButton = { [weak self] mouse, key, down in self?.engine.hardwareEvent(mouse, key, down) }
@@ -155,7 +178,7 @@ final class InputController: NSObject, ObservableObject {
         statusMenu.onSettings = { [weak self] in self?.showSettings?() }
         statusMenu.onToggle = { [weak self] in self?.performAction() }
         statusMenu.onMonitor = { [weak self] in
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activateForWindowRequest()
             self?.showMonitor()
         }
         observer.start { [weak self] signal in self?.handle(signal) }
@@ -165,7 +188,7 @@ final class InputController: NSObject, ObservableObject {
     private func handle(_ signal: SessionObserver.Signal) {
         guard runningSession else { return }
         switch signal {
-        case .tick: break
+        case .tick: keyboard.update()
         case .focus:
             engine.focusChanged()
             if NSApp.isActive { refreshLogin() }
@@ -174,9 +197,11 @@ final class InputController: NSObject, ObservableObject {
             return
         case .sleep:
             sleeping = true
+            keyboard.suspend()
             hub.test(nil)
         case .wake:
             refreshLogin()
+            keyboard.resume()
             sleeping = false
             startupFailed = false
             reloadHardware()
@@ -184,6 +209,8 @@ final class InputController: NSObject, ObservableObject {
         refresh()
     }
     func end() {
+        keyboardBindings.reconcile(available: false)
+        keyboard.stop()
         guard runningSession else { return }
         runningSession = false
         observer.stop()
@@ -212,18 +239,23 @@ final class InputController: NSObject, ObservableObject {
         let direct = ButtonProbe.inputMonitoringGranted
         if direct != inputMonitoring {
             inputMonitoring = direct
-            engine.authorizationChanged()
+            keyboard.update(retry: true)
+            // Rebuild both the device stream and the event masks on an
+            // actual permission transition, never on a normal status poll.
+            if active { deactivate() }
         }
         if trust || authorized {
             AtlasEventGate.permission.update(
                 trust ? .available : .unavailable, at: ProcessInfo.processInfo.systemUptime)
         }
         if authorized != trust {
+            keyboard.update(retry: true)
             if !trust { AtlasEventGate.revoke() }
             authorized = trust
             startupFailed = false
             message = ""
         }
+        keyboardBindings.reconcile(available: trust && direct && !sleeping)
         if otherActive != conflict {
             otherActive = conflict
             startupFailed = false
@@ -237,13 +269,30 @@ final class InputController: NSObject, ObservableObject {
                 cancelSwitch("旧工具未退出，请先退出再启用。")
             }
         }
-        if active && !policy.canStart { deactivate() }
-        if active && !engine.ready {
+        let now = ProcessInfo.processInfo.systemUptime
+        switch recovery.next(policy, active: active, healthy: engine.ready, at: now) {
+        case .none: break
+        case .stop:
+            if active { deactivate() }
+            startupFailed = false
+        case .start:
+            if startupFailed { startupFailed = false }
+            activate()
+        case .repair:
+            // A disabled but valid port can resume without dropping the other
+            // taps, device bindings or receiver subscriptions.
+            if engine.repair() { return }
+            NSLog("Kumo: mouse event listener unavailable, scheduling rebuild")
+            fallthrough
+        case .coolDown:
             deactivate()
-            startupFailed = true
-            message = "系统暂停了增强，请检查权限后重试。"
+            deferRestart()
         }
-        if !active && policy.canStart { activate() }
+    }
+
+    private func deferRestart() {
+        recovery.failed(at: ProcessInfo.processInfo.systemUptime)
+        startupFailed = true
     }
     var statusText: String {
         if !runningSession { return "预览" }
@@ -255,41 +304,44 @@ final class InputController: NSObject, ObservableObject {
         case .waitingForDevice: return "等待连接"
         case .permissionRequired: return "待授权"
         case .conflict: return "存在冲突"
-        case .failed: return "启动失败"
+        case .failed: return "等待重试"
         case .ready: return "正在启动"
         }
     }
     var hint: String {
+        if editingPreview { return "更改仅保存在预览中，不会控制实际鼠标。" }
         if !message.isEmpty { return message }
         if switching { return "等待旧工具退出…" }
         if active { return preset.enabled ? "更改会即时生效。关闭窗口后仍在后台运行。" : "已为此鼠标保留系统原有行为。" }
         switch policy.state {
-        case .permissionRequired: return "在「\(PermissionHelper.Permission.accessibility.name)」中授权后将自动启用增强。"
+        case .failed: return "鼠标事件监听暂不可用，将自动重试。"
+        case .permissionRequired: return "在「\(PermissionHelper.Permission.accessibility.name)」中授权后将自动启用\(Self.featureName)。"
         case .conflict: return "另一款滚动工具正在运行，切换时将退出它。"
         case .waitingForDevice: return "连接鼠标后自动启用。"
-        case .paused: return "已暂停所有鼠标的增强，仍可测试和编辑按键。"
+        case .paused: return "已暂停\(Self.featureName)，仍可测试和编辑按键。"
         default: return "关闭窗口后仍可通过菜单栏打开。"
         }
     }
     var actionName: String {
         if switching { return "正在切换…" }
-        if active { return "暂停鼠标增强" }
-        if !requested { return "启用鼠标增强" }
+        if active { return "暂停\(Self.featureName)" }
+        if !requested { return "启用\(Self.featureName)" }
         if device == nil { return "等待连接鼠标" }
         if !authorized { return "打开授权引导…" }
         if startupFailed { return "重试" }
-        return otherActive ? "退出旧工具并启用" : "启用鼠标增强"
+        return otherActive ? "退出旧工具并启用" : "启用\(Self.featureName)"
     }
     func setRequested(_ next: Bool) {
         guard runningSession, !switching else { return }
         requested = next
         prefs.set(next, forKey: wanted)
+        recovery = DriverRecovery()
         startupFailed = false
         message = ""
         refresh()
     }
     func openAccessibility() {
-        guard !authorized else { return }
+        guard runningSession, !authorized else { return }
         PermissionHelper.shared.show(.accessibility)
     }
     func performAction() {
@@ -309,6 +361,7 @@ final class InputController: NSObject, ObservableObject {
             return
         }
         guard otherActive else {
+            recovery = DriverRecovery()
             startupFailed = false
             refresh()
             return
@@ -341,8 +394,7 @@ final class InputController: NSObject, ObservableObject {
         switching = false
         oldApp = nil
         guard engine.start() else {
-            startupFailed = true
-            message = "增强未能启动，请检查系统权限。"
+            deferRestart()
             if let prior, !PreferenceBridge.running {
                 let c = NSWorkspace.OpenConfiguration()
                 c.activates = false
@@ -387,7 +439,10 @@ final class InputController: NSObject, ObservableObject {
         if state != login.state { login = LoginPolicy(state) }
     }
 
-    func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
+    func openLoginSettings() {
+        guard runningSession else { return }
+        SMAppService.openSystemSettingsLoginItems()
+    }
 
     func setLogin(_ enable: Bool) {
         guard runningSession else { return }
@@ -409,6 +464,7 @@ final class InputController: NSObject, ObservableObject {
     }
 
     func hideItem(_ hidden: Bool) {
+        guard runningSession else { return }
         hiddenIcon = hidden
         prefs.set(hidden, forKey: hideKey)
         menuBar()
@@ -419,16 +475,23 @@ final class InputController: NSObject, ObservableObject {
         menuBar()
     }
     func showMonitor() {
+        guard runningSession, active else { return }
         let controller = MonitorWindowController.shared
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
     }
+    private var battery: BatteryReading?
+    func updateBattery(_ reading: BatteryReading?) {
+        battery = reading
+        menuBar()
+    }
     private func menuBar() {
         guard runningSession else { return }
+        let detail = (device?.name ?? "未连接鼠标") + (battery.map { " · 上次电量 " + $0.descriptionText } ?? "")
         statusMenu.requiresAuthorization = requested && !authorized && device != nil
         statusMenu.update(
-            visible: mainWindowClosed || !hiddenIcon, enabled: active, title: "鼠标增强 · " + statusText,
-            detail: device?.name ?? "未连接鼠标", actionTitle: actionName,
+            visible: mainWindowClosed || !hiddenIcon, enabled: active, title: Self.featureName + " · " + statusText,
+            detail: detail, actionTitle: actionName,
             actionEnabled: !switching && (device != nil || !requested))
     }
     private func deactivate() {

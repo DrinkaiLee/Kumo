@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kumo · {{count}} 键机械键盘</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;--fg:#173454;--second:#56718b;--border:#203d591c;--accent:#0061c8;--canvas:#f5f8fc;--button:#fff;background:var(--canvas);color:var(--fg);font:14px -apple-system,BlinkMacSystemFont,sans-serif}
+.dark{--fg:#e6f5ff;--second:#a4c2dc;--border:#c9e3ff24;--accent:#72c8ff;--canvas:#151c26;--button:#364759;color-scheme:dark}
+main{margin:auto;width:min(1800px,96%);min-height:100svh;display:grid;grid-template-rows:auto 1fr auto;gap:12px}
+header,footer,nav,section,fieldset{display:flex;align-items:center}
+header,footer{margin:0 2.5%;justify-content:space-between;gap:16px;padding:20px 0;flex-wrap:wrap}
+header{border-bottom:1px solid var(--border)}
+footer{border-top:1px solid var(--border);color:var(--second);font-size:13px;min-height:68px}
+h1{font-size:16px;letter-spacing:.01em;font-weight:550;margin:0}
+b{font-size:21px;letter-spacing:-.04em;margin-right:14px}
+nav{gap:9px;flex-wrap:wrap}
+fieldset{border:0;padding:3px;border-radius:30px;margin:0;background:var(--border)}
+button{border:0;border-radius:28px;padding:7px 18px;font:inherit;color:inherit;cursor:pointer;background:transparent}
+button:focus-visible{outline:2px solid var(--accent)}
+button:hover{color:var(--accent)}
+button[aria-pressed=true]{background:var(--button);box-shadow:0 1px 4px #0c21351a;color:var(--accent)}
+nav>button{border:1px solid var(--border)}
+section{justify-content:center}
+svg{width:100%;height:auto;max-height:calc(100svh - 180px);min-height:150px}
+svg[hidden],.blank .legend{display:none}
+g[data-key] path{pointer-events:none}
+g[data-key] .face{pointer-events:all}
+g[aria-pressed] .face{cursor:pointer}
+g[aria-pressed]:focus-visible{outline:none}
+g[aria-pressed]:focus-visible .face{stroke:var(--accent);stroke-width:230}
+output{font-variant-numeric:tabular-nums;color:var(--fg);font-weight:550}
+/* dark rules */
+g[data-key]:hover [stroke]{stroke:var(--accent)}
+g[data-key]:hover .legend{fill:var(--accent)}
+g[data-key]:hover .face{fill:var(--accent);fill-opacity:.13}
+@media(max-width:720px){header{justify-content:center}button{padding:7px 12px}nav{gap:5px}footer{justify-content:center}}
+</style>
+<body>
+<main>
+<header>
+<h1><b>Kumo</b>{{count}} 键机械键盘</h1>
+<nav aria-label="显示选项">
+<fieldset aria-label="视角"><button aria-pressed="true" data-view="angle">立体</button><button aria-pressed="false" data-view="top">俯视</button></fieldset>
+<button id="labels" aria-pressed="true">键帽字符</button>
+<button id="tone" aria-pressed="false">暗色</button>
+</nav>
+</header>
+<section>
+<!-- angle -->
+<!-- top -->
+</section>
+<footer><span>ANSI · {{count}} 键</span><output>点击 Num、Caps Lock 或 ScrLk 预览指示灯</output></footer>
+</main>
+<script>
+const body=document.body, out=document.querySelector('output'), hint=out.textContent;
+const toggle=(btn,active)=>btn.setAttribute('aria-pressed', String(active));
+const views=document.querySelectorAll('[data-view]');
+function changeView(id){
+  document.querySelectorAll('svg').forEach(el=>el.toggleAttribute('hidden',el.id!==id));
+  views.forEach(btn=>toggle(btn,btn.dataset.view===id));
+  out.textContent=hint;
+}
+views.forEach(btn=>btn.onclick=()=>changeView(btn.dataset.view));
+changeView('angle');
+const tone=document.querySelector('#tone'), labels=document.querySelector('#labels');
+body.classList.toggle('dark',matchMedia('(prefers-color-scheme: dark)').matches);
+toggle(tone,body.classList.contains('dark'));
+tone.onclick=()=>toggle(tone,body.classList.toggle('dark'));
+labels.onclick=()=>toggle(labels,!body.classList.toggle('blank'));
+const blocks={typing:'主键区',function:'功能键区',navigation:'导航区',arrows:'方向键区',keypad:'数字小键盘',media:'媒体键区'};
+const names={MediaTrackPrevious:'上一曲',MediaPlayPause:'播放/暂停',MediaTrackNext:'下一曲',Mute:'静音',Space:'空格',NumLock:'Num Lock',CapsLock:'Caps Lock',ScrollLock:'Scroll Lock'};
+const locks=new Set(['NumLock']);
+function displayLock(key){
+  const on=locks.has(key);
+  document.querySelectorAll('[data-key="'+key+'"]').forEach(btn=>toggle(btn,on));
+  document.querySelectorAll('[data-indicator="'+key+'"] .lens').forEach(lens=>{
+    lens.setAttribute('fill',on?'#075da7':'#839ab3');
+    lens.setAttribute('fill-opacity',on?'1':'0.23');
+  });
+}
+document.querySelectorAll('[data-key]').forEach(el=>{
+  const key=el.dataset.key;
+  const lock=!!document.querySelector('[data-indicator="'+key+'"]');
+  function describe(){
+    out.textContent=blocks[el.dataset.block]+'  ·  '+(names[key]||key)+(lock?(locks.has(key)?' · 亮':' · 灭'):'');
+  }
+  el.onpointerenter=describe;
+  el.onpointerleave=()=>{out.textContent=hint};
+  if(!lock)return;
+  el.setAttribute('role','button');
+  el.setAttribute('aria-label',names[key]+' 指示灯');
+  el.setAttribute('tabindex','0');
+  toggle(el,locks.has(key));
+  function change(){
+    if(locks.has(key))locks.delete(key);else locks.add(key);
+    displayLock(key);
+    describe();
+  }
+  el.onclick=change;
+  el.onkeydown=e=>{if(!e.repeat&&(e.key==='Enter'||e.key===' ')){e.preventDefault();change()}};
+});
+</script>
+</body>
+</html>

@@ -140,3 +140,114 @@ func checkLayoutActions() {
     print(
         "PASS 13 G502 X and 8 G304 actions, mechanical switches, scoped resets, device filters and legacy WPS settings")
 }
+
+/// A click may leave an editing target in the footer, never a painted row.
+func checkLayoutFeedbackAndEditor() {
+    let suite = "Kumo.LayoutChecks." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let devices = LaunchOptions.sampleDevices()
+    let state = AtlasState()
+    let input = state.input
+    input.preparePreview(defaults: defaults)
+    state.apply(devices)
+    precondition(MouseLibrary.userDirectory(preview: true) != MouseLibrary.userDirectory(preview: false))
+    state.tab = .preferences
+    input.value(\.enabled).wrappedValue = false
+    input.value(\.allowlist).wrappedValue = true
+    state.showModel("g502")
+    precondition(state.preview == nil && state.tab == .layout && state.device == devices[1])
+    precondition(input.preset.enabled && !input.preset.allowlist)
+    state.showModel("g304")
+    precondition(state.canTest && state.device == devices[0] && !input.preset.enabled && input.preset.allowlist)
+    let settings = ProfileShelf(defaults: defaults, inherited: nil).get(devices[0])
+    precondition(!settings.enabled && settings.allowlist && !input.runningSession)
+    input.value(\.enabled).wrappedValue = true
+    input.value(\.allowlist).wrappedValue = false
+    print("PASS editable preview device settings, catalog separation and model switching")
+    for mouse in devices {
+        state.switchDevice(mouse)
+        for key in ["G1", "up", "down", "G5"] {
+            state.hover = key
+            state.locate(key, fromList: true)
+            precondition(state.rowState(key) == .hovered && state.locatedKey == key)
+            state.hover = nil
+            precondition(state.rowState(key) == .idle && state.focus.isEmpty)
+            state.locate(key, fromList: true)
+            precondition(state.rowState(key) == .idle && state.focus.isEmpty)
+        }
+        state.locate("up", fromList: true)
+        for hover in ["down", nil, "G3", "up", "power", nil] as [String?] {
+            state.hover = hover
+            precondition(state.more && state.locatedKey == "up")
+            precondition(state.rowState("up") == (hover == "up" ? .hovered : .idle))
+            precondition(state.rowState("down") == (hover == "down" ? .hovered : .idle))
+            precondition(state.focus == (hover == nil ? [] : [hover == "power" ? "power" : "G3"]))
+        }
+        state.locate("G1")
+        precondition(state.focus.isEmpty && state.rowState("G1") == .idle)
+        state.tab = .scroll
+        precondition(state.locatedKey == nil)
+        state.tab = .layout
+        state.testing = true
+        state.event("up", true)
+        precondition(state.rowState("up") == .pressed && state.rowState("down") == .idle)
+        state.event("up", false)
+        state.stopTesting()
+    }
+    print("PASS transient row and model hover, repeated clicks, shared wheel target and test feedback")
+    state.switchDevice(devices[0])
+    let toggle = input.wheel(\.smooth)
+    toggle.wrappedValue = false
+    precondition(!input.scroll.smooth)
+    toggle.wrappedValue = true
+    input.wheel(\.step).wrappedValue = 88
+    input.addApps([URL(fileURLWithPath: "/Applications/Fixture.app")])
+    input.setRuleMode(0, buttons: false)
+    input.restoreScrollParameters()
+    precondition(input.scroll.step == 88)
+    input.setRuleMode(1, buttons: false)
+    input.wheel(\.reverse).wrappedValue = false
+    input.wheel(\.speed).wrappedValue = 3.55
+    input.restoreScrollParameters()
+    precondition(input.scroll.speed == OPTIONS_SCROLL_DEFAULT().speed && !input.scroll.reverse)
+    precondition(input.scroll.step == OPTIONS_SCROLL_DEFAULT().step && input.preset.scroll.step == 88)
+    input.removeApp()
+    precondition(input.scope == nil && input.preset.rules.isEmpty && input.scroll.smooth)
+    input.restoreScrollParameters()
+    print("PASS scroll switches, application scopes and isolated parameter reset")
+    let up = state.control("up")!
+    let down = state.control("down")!
+    let g5 = state.control("G5")!
+    input.customize(up)
+    let original = input.editor!
+    let draft = AtlasBindingsDraft(trigger: original.trigger, existing: original.saved)
+    draft.selected = "copy"
+    let copy = draft.committedBinding()!
+    input.commit(copy, for: original)
+    precondition(input.editor == nil && input.binding(up)?.id == copy.id && input.binding(down) == nil)
+    input.customize(down)
+    let next = input.editor!
+    let paste = ButtonBinding(triggerEvent: next.trigger, systemShortcutName: "paste")
+    input.commit(paste, for: next)
+    input.customize(g5)
+    let old = input.editor!
+    state.switchDevice(devices[1])
+    precondition(input.editor == nil && input.binding(up) == nil && input.binding(down) == nil)
+    input.commit(ButtonBinding(triggerEvent: old.trigger, systemShortcutName: "copy"), for: old)
+    precondition(input.binding(g5)?.systemShortcutName != "copy")
+    state.switchDevice(devices[0])
+    precondition(input.binding(up)?.id == copy.id && input.binding(down)?.id == paste.id)
+    let reopened = InputController()
+    reopened.preparePreview(defaults: defaults)
+    reopened.select(devices[0], available: devices)
+    precondition(reopened.binding(up)?.id == copy.id && reopened.binding(down)?.id == paste.id)
+    reopened.restore([up])
+    let restored = ProfileShelf(defaults: defaults, inherited: nil).get(devices[0])
+    precondition(restored.binding(up, scope: nil, mouse: devices[0]) == nil)
+    precondition(restored.binding(down, scope: nil, mouse: devices[0])?.id == paste.id)
+    let snapshot = InputController()
+    snapshot.select(devices[0], available: devices)
+    precondition(snapshot.binding(down) == nil && !snapshot.editingPreview)
+    print("PASS editable preview save, reload, single reset, stale draft rejection and profile isolation")
+}

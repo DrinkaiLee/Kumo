@@ -7,6 +7,7 @@ import IOKit.hid
 package final class HardwareStatus {
     package init() {}
     package var onSample: ((Int?, Int?) -> Void)?
+    package var onBattery: ((BatteryReading?) -> Void)?
     private var current: StatusReader?
     private let queue = DispatchQueue(label: "MouseAtlas.receiver-status", qos: .utility)
 
@@ -18,6 +19,12 @@ package final class HardwareStatus {
         else { return }
         let reader = StatusReader()
         current = reader
+        reader.onBattery = { [weak self, weak reader] value in
+            DispatchQueue.main.async { [weak self, weak reader] in
+                guard let self, let reader, self.current === reader else { return }
+                self.onBattery?(value)
+            }
+        }
         queue.async { [weak self] in
             reader.poll(entry: entry, product: productID, testing: testing) { dpi, profile in
                 DispatchQueue.main.async { [weak self] in
@@ -40,6 +47,7 @@ package final class HardwareStatus {
 /// One receiver, one worker run loop. Only the cancellation signal crosses
 /// threads. The first successful sample is a baseline, then only changes emit.
 private final class StatusReader {
+    var onBattery: ((BatteryReading?) -> Void)?
     private let cancellation = DispatchSemaphore(value: 0)
     private var stopped = false
     private var expected: [UInt8] = []
@@ -119,14 +127,15 @@ private final class StatusReader {
             IOHIDDeviceRegisterInputReportCallback(device, buffer, 64, nil, nil)
             buffer.deallocate()
         }
-        // HID++ 2.0 root.getFeature, ADJUSTABLE_DPI.getSensorDpi,
-        // ONBOARD_PROFILES.getMode and getCurrentProfile only.
+        // Discover feature indices independently for each receiver session.
         let interval: DispatchTimeInterval = .milliseconds(testing ? 200 : 1000)
         guard let dpiID = read(device, .findDPI)?.first, dpiID < 0xFE else { return }
         var lastDPI: Int?
         var lastSlot: Int?
         var profiles: UInt8?
         var nextProfileDiscovery = DispatchTime.now()
+        var battery: BatterySource?
+        var nextBattery = DispatchTime.now()
         var failedDPI = 0
 
         while !cancelled() {
@@ -142,7 +151,10 @@ private final class StatusReader {
                     }
                 } else {
                     failedDPI += 1
-                    if failedDPI >= 3 { return }
+                    if failedDPI >= 3 {
+                        onBattery?(nil)
+                        return
+                    }
                 }
             }
             if profiles == nil, DispatchTime.now() >= nextProfileDiscovery {
@@ -163,13 +175,43 @@ private final class StatusReader {
                     nextProfileDiscovery = .now() + .seconds(5)
                 }
             }
-            if dpiID == 0 && profiles == nil { return }
+            if DispatchTime.now() >= nextBattery {
+                if battery == nil { battery = batterySource(device) }
+                let sample = battery.flatMap { source in
+                    source.feature.decode(capabilities: source.capabilities,
+                        status: read(device, .battery(source.id, source.feature.statusFunction)))
+                }
+                onBattery?(sample)
+                // Rediscover after a failed read, never at the button test cadence.
+                if sample == nil { battery = nil }
+                nextBattery = .now() + .seconds(sample?.refreshSeconds ?? 30)
+            }
+            if dpiID == 0 && profiles == nil && battery == nil { return }
             if cancelled(until: next) { return }
         }
     }
 
+    private struct BatterySource {
+        let feature: BatteryFeature
+        let id: UInt8
+        let capabilities: [UInt8]
+    }
+
+    private func batterySource(_ device: IOHIDDevice) -> BatterySource? {
+        for feature in BatteryFeature.allCases {
+            guard let id = read(device, .findBattery(feature))?.first else { return nil }
+            if id == 0 { continue }
+            guard id < 0xFE,
+                let caps = read(device, .battery(id, feature.capabilitiesFunction)), caps.count >= 2
+            else { return nil }
+            return BatterySource(feature: feature, id: id, capabilities: caps)
+        }
+        return nil
+    }
+
     private enum Request {
         case findDPI, findProfiles
+        case findBattery(BatteryFeature), battery(UInt8, UInt8)
         case dpi(UInt8)
         case mode(UInt8)
         case profile(UInt8)
@@ -178,6 +220,8 @@ private final class StatusReader {
             switch self {
             case .findDPI: return [0, 0x0B, 0x22, 0x01]
             case .findProfiles: return [0, 0x0B, 0x81, 0x00]
+            case .findBattery(let feature): return [0, 0x0B, 0x10, feature.rawValue]
+            case .battery(let id, let function): return [id, function << 4 | 0x0B, 0, 0]
             case .dpi(let id), .mode(let id): return [id, 0x2B, 0, 0]
             case .profile(let id): return [id, 0x4B, 0, 0]
             }
@@ -196,7 +240,9 @@ private final class StatusReader {
                 == kIOReturnSuccess
         else { return nil }
         // Allow a sleeping receiver time to wake only for initial discovery.
-        let end = DispatchTime.now() + (packet[2] == 0 ? 2.6 : 0.3)
+        let timeout: Double
+        if case .findDPI = request { timeout = 2.6 } else { timeout = 0.3 }
+        let end = DispatchTime.now() + timeout
         while !cancelled() && !failed && DispatchTime.now() < end {
             if let reply { return reply }
             CFRunLoopRunInMode(.defaultMode, 0.012, true)

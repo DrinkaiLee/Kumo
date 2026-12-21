@@ -1,5 +1,6 @@
 import AtlasCore
 import AtlasHardware
+import Combine
 import Foundation
 import simd
 
@@ -7,12 +8,15 @@ func runChecks() {
     checkDriverPolicy()
     checkCatalog()
     checkReceiverStatus()
+    checkDeviceWorkspaces()
+    checkAppTheme()
     WheelMotion.selfCheck()
     PreferenceBridge.selfCheck()
     PointerIdentity.selfCheck()
     checkInputSettings()
     checkLocalScrolling()
     checkLayoutActions()
+    checkLayoutFeedbackAndEditor()
     LightspeedHub.selfCheck()
     LightspeedSession.selfCheck()
     AtlasPointerChecks.run()
@@ -45,6 +49,7 @@ func runChecks() {
     precondition(Set(ordinary.targets.keys) == ["G1", "G2", "G3"])
     var poses = 0
     let small = try! library.file("g304").shell
+    checkWireCache(small)
     precondition(Set(small.targets.keys) == ["G1", "G2", "G3", "G4", "G5", "G6", "power"])
     for (shell, count, expected) in [(shell, 9, Point3(79.2, 131.4, 41.1)), (small, 6, Point3(62.15, 116.6, 38.2))] {
         var lo = Point3(repeating: Double.infinity)
@@ -102,6 +107,41 @@ private func checkReceiverStatus() {
     let large = mouse("fixture-A", 0xC547, "G502 X LIGHTSPEED")
     let small = mouse("fixture-B", 0xC53F, "G304 Lightspeed Wireless Gaming Mouse")
     state.apply([large, small])
+    let updates = PanelUpdates(state, tab: .scroll)
+    var changes = 0
+    let subscriber = updates.objectWillChange.sink { changes += 1 }
+    let before = state.modelRevision
+    state.hover = "G1"
+    state.hover = "G1"
+    state.input.objectWillChange.send()
+    precondition(changes == 0)
+    state.tab = .scroll
+    precondition(state.hover == nil && changes == 1 && state.modelRevision == before)
+    state.tab = .scroll
+    precondition(changes == 1)
+    state.input.objectWillChange.send()
+    precondition(changes == 2)
+    state.tab = .layout
+    subscriber.cancel()
+    print("PASS inactive panel update coalescing, tab selection and unchanged viewport")
+    state.orbit.rotate(27, -12)
+    state.zoom(1.5)
+    state.orbit.pan = CGPoint(x: 8, y: -16)
+    let original = state.orbit
+    for pose in Pose.allCases {
+        state.scrubPose = pose
+        precondition(state.displayOrbit.pose == pose && state.orbit == original)
+    }
+    state.scrubPose = nil
+    precondition(state.displayOrbit == original)
+    state.scrubPose = .top
+    state.setView(.left)
+    precondition(state.scrubPose == nil && state.displayOrbit.pose == .left && state.orbit.zoom == 1)
+    state.scrubPose = .right
+    state.switchDevice(small)
+    precondition(state.scrubPose == nil && state.displayOrbit == Orbit())
+    state.switchDevice(large)
+    print("PASS pose scrubbing, restored orbit on cancel, commit and device change")
     precondition(!state.testing && state.supportsReceiverStatus)
     precondition(state.input.preset.rules.isEmpty && !state.hasAliases)
     state.input.preset.rules.append(Application(path: "/Applications/PreviewFixture.app"))
@@ -132,4 +172,55 @@ private func checkReceiverStatus() {
     state.apply([])
     precondition(!state.supportsReceiverStatus && state.lastResolution == nil && state.lastProfile == nil)
     print("PASS live DPI, partial samples, testing, preview, background and device isolation")
+}
+
+private func checkAppTheme() {
+    let suite = "Kumo.theme-check." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    precondition(AppTheme.saved(in: defaults) == .system && AppTheme.system.appearance == nil)
+    precondition(AppTheme.light.appearance?.name == .aqua && AppTheme.dark.appearance?.name == .darkAqua)
+    for theme in AppTheme.allCases {
+        defaults.set(theme.rawValue, forKey: AppTheme.key)
+        precondition(AppTheme.saved(in: defaults) == theme)
+    }
+    defaults.set("unknown", forKey: AppTheme.key)
+    precondition(AppTheme.saved(in: defaults) == .system)
+    print("PASS application theme default, appearance overrides, persistence and fallback")
+}
+
+private func checkWireCache(_ shell: Shell) {
+    let size = CGSize(width: 480, height: 320)
+    let style = WireStyle(size: size, scale: 2, dark: true, contrast: false, labels: true, grid: true, hidden: true)
+    let frame = style.project(shell, view: Orbit())
+    let cache = WireCache()
+    let plate = WirePlate(style: style, frame: frame)!
+    precondition(plate.image.width == 960 && plate.image.height == 640)
+    cache.insert(plate, id: "g304")
+    precondition(cache.plate("g304", style: style) === plate && cache.plate("g502", style: style) == nil)
+    for variant in [
+        WireStyle(size: size, scale: 1, dark: true, contrast: false, labels: true, grid: true, hidden: true),
+        WireStyle(size: size, scale: 2, dark: false, contrast: false, labels: true, grid: true, hidden: true),
+        WireStyle(size: size, scale: 2, dark: true, contrast: false, labels: true, grid: false, hidden: true),
+        WireStyle(size: size, scale: 2, dark: true, contrast: false, labels: false, grid: true, hidden: true)
+    ] {
+        precondition(cache.plate("g304", style: variant) == nil)
+    }
+    print("PASS wire plate scale, model, appearance, grid and label isolation")
+    let base = WindowGlass(WindowGlass.standard)
+    precondition(abs(base.tintOpacity - 0.18) < 0.0001 && base.backdropOpacity == 1 && base.panelStrength == 1)
+    let clear = WindowGlass(1)
+    precondition(clear.backdropOpacity >= 0.65 && clear.backdropOpacity < 0.75 && clear.panelStrength < 0.65)
+    precondition(clear.tintOpacity > 0 && clear.tintOpacity < 0.02)
+    precondition(WindowGlass(.nan).tintOpacity == base.tintOpacity)
+    precondition(WindowGlass(-1).tintOpacity == WindowGlass(0).tintOpacity)
+    precondition(WindowGlass(2).backdropOpacity == clear.backdropOpacity)
+    var last = WindowGlass(0)
+    for i in 1...20 {
+        let next = WindowGlass(Double(i) / 20)
+        precondition(next.tintOpacity < last.tintOpacity && next.backdropOpacity <= last.backdropOpacity)
+        precondition(next.panelStrength <= last.panelStrength)
+        last = next
+    }
+    print("PASS glass slider bounds, unchanged default and progressive high transmission")
 }

@@ -1,6 +1,8 @@
 import Cocoa
 
 final class Interceptor {
+    enum Supervision { case local, engine }
+    private let supervision: Supervision
     private var keeper: Timer?
     /// keeper 触发的自动重启时间戳, 仅保留冷却窗口内的记录
     private var autoRestartHistory: [Date] = []
@@ -37,7 +39,8 @@ final class Interceptor {
 
     init(event mask: CGEventMask, handleBy eventHandler: @escaping Handler,
          listenOn location: CGEventTapLocation, placeAt placement: CGEventTapPlacement,
-         for options: CGEventTapOptions) throws {
+         for options: CGEventTapOptions, supervision: Supervision = .local) throws {
+        self.supervision = supervision
         handler = eventHandler
         gate = AtlasEventGate.permission
         gate.update(AXIsProcessTrusted() ? .available:.unavailable,at:ProcessInfo.processInfo.systemUptime)
@@ -82,6 +85,9 @@ final class Interceptor {
         guard registration != nil, gate.isAuthorized, CFMachPortIsValid(tap) else {
             throw InterceptorError.eventTapEnableFailed
         }
+        // The application's heartbeat handles the four primary interceptors.
+        // Auxiliary taps still own their individual pause/restart lifecycle.
+        guard supervision == .local else { return }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             if !self.isRunning() {

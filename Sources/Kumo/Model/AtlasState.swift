@@ -2,15 +2,65 @@ import AppKit
 import AtlasCore
 import AtlasHardware
 
+final class PanelNavigation: ObservableObject {
+    @Published var current = WorkspaceTab.layout
+}
+
+enum DeviceWorkspace: String, CaseIterable {
+    case keyboard = "键盘"
+    case mouse = "鼠标"
+}
+
+/// Changing the visible page should not invalidate the mouse inspector.
+final class WorkspaceNavigation: ObservableObject {
+    @Published fileprivate(set) var current = DeviceWorkspace.mouse
+}
+
 final class AtlasState: ObservableObject {
     let input = InputController()
-    @Published var tab = WorkspaceTab.layout
-    let library = MouseLibrary()
+    let navigation = PanelNavigation()
+    let keyboardView = KeyboardScene()
+    let workspaceNavigation = WorkspaceNavigation()
+    var workspace: DeviceWorkspace { workspaceNavigation.current }
+
+    func selectWorkspace(_ next: DeviceWorkspace) {
+        guard next != workspace else { return }
+        // Leave the active mouse and its driver running, but never capture a
+        // test press or shortcut from the keyboard workspace.
+        if next == .keyboard {
+            stopTesting()
+            AtlasBindingsRecorder.Coordinator.cancelActive()
+            input.closeEditor()
+            hover = nil
+            if locatedKey != nil { locatedKey = nil }
+            if scrubPose != nil { scrubPose = nil }
+            if info { info = false }
+        } else if keyboardView.scrubPose != nil {
+            keyboardView.scrubPose = nil
+        }
+        workspaceNavigation.current = next
+    }
+
+    var tab: WorkspaceTab {
+        get { navigation.current }
+        set {
+            guard newValue != navigation.current else { return }
+            stopTesting()
+            if hover != nil { hover = nil }
+            if locatedKey != nil { locatedKey = nil }
+            navigation.current = newValue
+        }
+    }
+    let library: MouseLibrary
+    init(library: MouseLibrary = MouseLibrary()) {
+        self.library = library
+    }
     @Published private(set) var preview: String?
     @Published private(set) var definition: MouseDefinition?
     private(set) var shell = Shell()
     private(set) var modelRevision = 0
     var onCatalogChange: (() -> Void)?
+    var onOpeningFrame: ((ModelViewport) -> Void)?
     var showingPreview: Bool { preview != nil || device == nil }
     var isCompact: Bool { definition?.id == "g304" }
     var hasWheelGroup: Bool { !(definition?.groups(true).isEmpty ?? true) }
@@ -22,12 +72,21 @@ final class AtlasState: ObservableObject {
         shell = file?.shell ?? MouseLibrary.fallback
         modelRevision &+= 1
         definition = file?.definition
-        selected = nil
+        locatedKey = nil
         hover = nil
         more = false
+        scrubPose = nil
         orbit = Orbit()
     }
     func showModel(_ model: String?) {
+        selectWorkspace(.mouse)
+        // Both built-in mice are editable in the preview. Opening one via
+        // Settings must use the same device as the header switcher.
+        if input.editingPreview, let model, let sample = devices.first(where: { library.match($0)?.id == model }) {
+            if sample != device || preview != nil { switchDevice(sample) }
+            tab = .layout
+            return
+        }
         stopTesting(resume: false)
         suspendHardware()
         input.closeEditor()
@@ -38,6 +97,7 @@ final class AtlasState: ObservableObject {
         tab = .layout
     }
     func activateImported(_ id: String) {
+        selectWorkspace(.mouse)
         if let current = devices.first(where: { library.match($0)?.id == id }) {
             switchDevice(current)
             tab = .layout
@@ -55,6 +115,9 @@ final class AtlasState: ObservableObject {
     private let probe = ButtonProbe()
     private let hardware = HardwareStatus()
     @Published var lastResolution: Int?
+    @Published private(set) var lastBattery: BatteryReading? {
+        didSet { input.updateBattery(lastBattery) }
+    }
     @Published var lastProfile: Int?
     @Published var sleepingReceivers = 0
     private var interactive = false
@@ -72,6 +135,7 @@ final class AtlasState: ObservableObject {
         if visible { resumeHardware() } else { suspendHardware() }
     }
     func setForeground(_ active: Bool) {
+        if !active { hover = nil }
         guard foreground != active else { return }
         foreground = active
         if testing && statusVisible {
@@ -82,6 +146,10 @@ final class AtlasState: ObservableObject {
     // The rendering CLI also uses this reader, without activating button testing.
     func observeStatus() {
         guard supportsReceiverStatus, let device else { return }
+        hardware.onBattery = { [weak self] value in
+            guard let self, self.device == device, !self.showingPreview, self.lastBattery != value else { return }
+            self.lastBattery = value
+        }
         hardware.onSample = { [weak self] dpi, slot in
             guard let self, self.device?.id == device.id, !self.showingPreview else { return }
             self.sample(dpi, slot)
@@ -121,6 +189,7 @@ final class AtlasState: ObservableObject {
         input.testing = false
         hardware.stop()
         hardware.onSample = nil
+        hardware.onBattery = nil
         feedback = nil
     }
     private func resumeHardware() {
@@ -154,11 +223,24 @@ final class AtlasState: ObservableObject {
     @Published var devices: [DetectedMouse] = []
     @Published var scanning = true
     @Published var orbit = Orbit()
+    // A temporary view changes neither manual rotation nor the saved zoom and pan.
+    @Published var scrubPose: Pose?
+    var displayOrbit: Orbit {
+        guard let scrubPose, scrubPose != orbit.pose else { return orbit }
+        var preview = Orbit()
+        preview.choose(scrubPose)
+        return preview
+    }
     @Published var labels = true
     @Published var grid = true
     @Published var hidden = true
-    @Published var selected: String?
-    @Published var hover: String?
+    // Retain an editing target for the footer, never a visual selection.
+    @Published var locatedKey: String?
+    @Published private var hoverKey: String?
+    var hover: String? {
+        get { hoverKey }
+        set { if newValue != hoverKey { hoverKey = newValue } }
+    }
     @Published var more = false
     @Published var testing = false
     @Published var direct = false
@@ -169,10 +251,24 @@ final class AtlasState: ObservableObject {
     var gaming: Bool { definition != nil }
     var canTest: Bool { device != nil && preview == nil }
     var canRequestInput: Bool { !ButtonProbe.inputMonitoringGranted }
-    func allowDirectInput() { PermissionHelper.shared.show(.inputMonitoring) }
+    func allowDirectInput() {
+        guard input.runningSession else { return }
+        PermissionHelper.shared.show(.inputMonitoring)
+    }
+    // A row identifies an action, while multiple actions can illuminate the
+    // same part of the model (e.g. wheel up and down both point to G3).
+    enum RowState {
+        case idle, hovered, pressed
+    }
+    func rowState(_ id: String) -> RowState {
+        if testing { return pressed.contains(id) ? .pressed : .idle }
+        return hover == id ? .hovered : .idle
+    }
+
     var focus: Set<String> {
         if testing { return Set(pressed.map { control($0)?.target ?? $0 }) }
-        return Set([hover ?? selected].compactMap { $0 }.map { control($0)?.target ?? $0 })
+        guard let hover else { return [] }
+        return [control(hover)?.target ?? hover]
     }
     var groups: [SectionGroup] {
         definition?.groups(more) ?? Layout.generic(device)
@@ -184,7 +280,9 @@ final class AtlasState: ObservableObject {
     var details: String {
         if let definition {
             if preview == nil {
-                let hardware = [lastResolution.map { "\($0) DPI" }, lastProfile.map { "板载配置 \($0)" }].compactMap { $0 }
+                let hardware = [
+                    lastBattery?.caption, lastResolution.map { "\($0) DPI" }, lastProfile.map { "板载配置 \($0)" }
+                ].compactMap { $0 }
                 if !hardware.isEmpty {
                     let keys = definition.controls.filter {
                         $0.programmable && !["wheel:up", "wheel:down"].contains($0.input)
@@ -231,6 +329,7 @@ final class AtlasState: ObservableObject {
         stopTesting(resume: false)
         suspendHardware()
         if device != next {
+            lastBattery = nil
             lastResolution = nil
             lastProfile = nil
         }
@@ -238,6 +337,7 @@ final class AtlasState: ObservableObject {
         preview = nil
         display(next.flatMap { library.match($0) })
         input.select(next, available: devices)
+        if input.editingPreview && supportsReceiverStatus { sample(1600, 1) }
         resumeHardware()
     }
     func refresh() {
@@ -254,27 +354,41 @@ final class AtlasState: ObservableObject {
         discovery.stop()
         input.end()
     }
-    func setView(_ pose: Pose) {
+    func setView(_ pose: Pose, preservingRow: String? = nil) {
+        if scrubPose != nil { scrubPose = nil }
         orbit.choose(pose)
-        hover = nil
+        if hover != preservingRow { hover = nil }
+    }
+    func selectCamera(_ pose: Pose) {
+        switch workspace {
+        case .mouse: setView(pose)
+        case .keyboard: keyboardView.choose(pose)
+        }
+    }
+    func toggleLabels() {
+        switch workspace {
+        case .mouse: labels.toggle()
+        case .keyboard:
+            if keyboardView.layer == .exploded { keyboardView.notes.toggle() }
+            else if keyboardView.layer == .assembled { keyboardView.labels.toggle() }
+        }
     }
     func zoom(_ factor: Double) { orbit.zoom = clamp(orbit.zoom * factor, 0.45, 3.5) }
-    func select(_ key: String?, fromList: Bool = false) {
-        if key == nil || key == selected {
-            selected = nil
-            return
-        }
+    func locate(_ key: String?, fromList: Bool = false) {
+        if locatedKey != key { locatedKey = key }
         guard let key else { return }
-        selected = key
         let button = control(key)
         let target = button?.target ?? key
-        if gaming { more = definition?.groups(true).contains { $0.rows.contains { $0.id == key } } == true }
-        if fromList {
-            if let pose = button?.preferredView {
-                setView(pose)
-            } else if shell.targets[target] != nil && (orbit.pose != .iso || orbit.zoom != 1 || orbit.pan != .zero) {
-                setView(.top)
-            }
+        if let definition {
+            let extra = definition.groups(true).contains { $0.rows.contains { $0.id == key } }
+            if more != extra { more = extra }
+        }
+        guard fromList else { return }
+        // A new pose invalidates canvas hits, but the row stays under the pointer.
+        if let pose = button?.preferredView {
+            setView(pose, preservingRow: key)
+        } else if shell.targets[target] != nil && (orbit.pose != .iso || orbit.zoom != 1 || orbit.pan != .zero) {
+            setView(.top, preservingRow: key)
         }
     }
     func event(_ key: String, _ down: Bool) {
@@ -315,9 +429,9 @@ final class AtlasState: ObservableObject {
         unknown = nil
     }
     func startTesting() {
-        guard let device, canTest else { return }
+        guard workspace == .mouse, let device, canTest else { return }
         hover = nil
-        selected = nil
+        locatedKey = nil
         lastEvent = nil
         pressed = []
         seen = []

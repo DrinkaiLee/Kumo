@@ -2,12 +2,28 @@ import AppKit
 import AtlasHardware
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+extension NSApplication {
+    /// Only call in response to a user choosing a window from the menu bar.
+    func activateForWindowRequest() {
+        guard !isActive else { return }
+        if #available(macOS 14, *) {
+            activate()
+        } else {
+            activate(ignoringOtherApps: false)
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     private var window: NSWindow!
-    private let state = AtlasState()
+    private let state = AtlasState(
+        library: MouseLibrary(directory: MouseLibrary.userDirectory(preview: LaunchOptions.editablePreview)))
     private let options = LaunchOptions(arguments: CommandLine.arguments)
     private var terminating = false
+    private weak var opening: LaunchReveal?
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Apply the saved choice before creating the window and its opening line.
+        NSApp.appearance = AppTheme.saved().appearance
         let work = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1280, height: 840)
         let w = Double(options.value("--width") ?? "") ?? min(1224.0, work.width - 40)
         let h = Double(options.value("--height") ?? "") ?? min(786.0, work.height - 34)
@@ -15,11 +31,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             contentRect: NSRect(x: 0, y: 0, width: max(990, w), height: max(674, h)),
             styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered,
             defer: false)
-        window.title = "Kumo"
+        window.title = LaunchOptions.editablePreview ? "Kumo · 编辑预览" : "Kumo"
+        window.level = .normal
+        window.collectionBehavior = [.primary, .managed, .fullScreenPrimary]
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        window.backgroundColor = .windowBackgroundColor
+        window.isOpaque = options.output != nil
+        window.backgroundColor = window.isOpaque ? .windowBackgroundColor : .clear
         // Override just this offscreen window when checking both appearances.
         if options.output != nil {
             switch options.value("--appearance") {
@@ -34,11 +53,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.minSize = NSSize(width: 990, height: 674)
+        if LaunchOptions.editablePreview && options.output == nil {
+            state.input.preparePreview(defaults: .standard)
+            state.input.keyboard.start(preview: true)
+            state.library.loadUserModels()
+            state.apply(LaunchOptions.sampleDevices())
+        }
+        if options.output == nil, options.value("--workspace") == "keyboard" {
+            options.selectKeyboard(in: state)
+            if let pose = options.value("--pose"),
+                let preset = Pose.allCases.first(where: { String(describing: $0) == pose }) {
+                state.keyboardView.choose(preset)
+            }
+        }
         let host = NSHostingView(rootView: AtlasWindow(s: state)
             .environment(\.staticRendering, options.output != nil))
         // The content already includes the transparent titlebar.
         host.sizingOptions = []
-        window.contentView = host
+        if options.output == nil && state.workspace == .mouse {
+            opening = LaunchReveal.mount(host, in: window, state: state)
+        } else {
+            window.contentView = host
+        }
         window.acceptsMouseMovedEvents = true
         window.center()
         if options.output != nil {
@@ -48,8 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         state.input.showSettings = { [weak self] in self?.settings() }
         state.input.showWindow = { [weak self] in self?.showWindow() }
         addMenus()
+        // Launch Services handles activation. The app may already have lost
+        // focus while preparing its first view or restarting after a grant.
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        guard !state.input.editingPreview else { return }
         state.onCatalogChange = { [weak self] in self?.refreshModels() }
         state.begin()
         refreshModels()
@@ -61,36 +99,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.setActivationPolicy(.regular)
         }
         if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activateForWindowRequest()
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
         state.input.setMainWindowClosed(false)
         state.setWindowVisible(!window.isMiniaturized)
         state.setForeground(NSApp.isActive)
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // Let AppKit handle existing windows once. Only restore a closed
+        // or minimized main window ourselves.
+        guard let window, !window.isVisible || window.isMiniaturized else { return true }
         showWindow()
-        return true
+        return false
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { state.input.editingPreview }
     func applicationDidBecomeActive(_ notification: Notification) {
         guard options.output == nil, window?.isVisible == true, !window.isMiniaturized, !terminating else { return }
+        if state.input.editingPreview { state.input.keyboard.update() }
         state.setWindowVisible(true)
         state.setForeground(true)
     }
     func applicationDidResignActive(_ notification: Notification) {
-        if options.output == nil { state.setForeground(false) }
+        guard options.output == nil else { return }
+        opening?.dismiss()
+        state.setForeground(false)
     }
-    func applicationDidHide(_ notification: Notification) { state.setWindowVisible(false) }
+    func applicationDidHide(_ notification: Notification) {
+        opening?.dismiss()
+        state.setWindowVisible(false)
+    }
     func applicationDidUnhide(_ notification: Notification) {
         if window?.isVisible == true && !window.isMiniaturized { state.setWindowVisible(true) }
     }
-    func windowDidMiniaturize(_ notification: Notification) { state.setWindowVisible(false) }
+    func windowWillStartLiveResize(_ notification: Notification) { opening?.dismiss() }
+    func windowDidMiniaturize(_ notification: Notification) {
+        opening?.dismiss()
+        state.setWindowVisible(false)
+    }
     func windowDidDeminiaturize(_ notification: Notification) {
         state.setForeground(NSApp.isActive)
         state.setWindowVisible(true)
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard options.output == nil else { return .terminateNow }
+        guard options.output == nil, !state.input.editingPreview else { return .terminateNow }
         terminating = true
         PermissionHelper.shared.close()
         state.end()
@@ -100,9 +151,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) { if !terminating { state.end() } }
     func windowWillClose(_ notification: Notification) {
         guard !terminating, options.output == nil, notification.object as? NSWindow === window else { return }
+        opening?.dismiss()
         state.setWindowVisible(false)
         state.stopTesting()
         state.input.closeEditor()
+        state.input.keyboardBindings.selection = nil
+        guard !state.input.editingPreview else { return }
         PermissionHelper.shared.close()
         // Make the menu available before removing the Dock entry. Minimize,
         // Hide and closing a secondary window do not enter this mode.
@@ -110,19 +164,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.setActivationPolicy(.accessory)
     }
     @objc func settings() {
+        opening?.dismiss()
         showWindow()
+        state.selectWorkspace(.mouse)
         state.stopTesting()
         state.tab = .preferences
     }
     @objc func reset() {
-        state.setView(.iso)
-        state.selected = nil
+        state.selectCamera(.iso)
+        state.locatedKey = nil
     }
     @objc func scan() { state.refresh() }
-    @objc func toggleTags() { state.labels.toggle() }
+    @objc func toggleTags() { state.toggleLabels() }
     @objc func stopTest() {
+        if let opening, opening.superview != nil {
+            opening.dismiss()
+            return
+        }
         state.stopTesting()
-        state.selected = nil
+        state.locatedKey = nil
     }
     private let devices = NSMenu(title: "机型")
     @objc func modelChange(_ sender: NSMenuItem) {
@@ -153,7 +213,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         devices.addItem(withTitle: "导入机型…", action: #selector(importMouse), keyEquivalent: "o").target = self
         devices.addItem(withTitle: "导出机型", action: nil, keyEquivalent: "").submenu = export
     }
-    @objc func viewChange(_ sender: NSMenuItem) { state.setView(Pose.allCases[sender.tag]) }
+    @objc func viewChange(_ sender: NSMenuItem) { state.selectCamera(Pose.allCases[sender.tag]) }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let keyboard = state.workspace == .keyboard
+        if item.action == #selector(viewChange(_:)) {
+            let pose = Pose.allCases[item.tag]
+            item.state = (keyboard ? state.keyboardView.orbit.pose : state.orbit.pose) == pose ? .on : .off
+            return !keyboard || KeyboardScene.views.contains(pose)
+        }
+        if item.action == #selector(toggleTags) {
+            item.title = keyboard && state.keyboardView.layer == .assembled ? "切换键帽字符" : "切换标注"
+            return !keyboard || [.assembled, .exploded].contains(state.keyboardView.layer)
+        }
+        if item.action == #selector(scan) || item.action == #selector(stopTest) { return !keyboard }
+        return true
+    }
     private func addMenus() {
         let bar = NSMenu()
         func menu(_ name: String) -> NSMenu {
@@ -180,10 +254,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         edit.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         let view = menu("视图")
-        view.addItem(withTitle: "重新检测鼠标", action: #selector(scan), keyEquivalent: "r").target = self
+        if !state.input.editingPreview {
+            view.addItem(withTitle: "重新检测鼠标", action: #selector(scan), keyEquivalent: "r").target = self
+        }
         view.addItem(withTitle: "复位视角", action: #selector(reset), keyEquivalent: "0").target = self
         view.addItem(withTitle: "切换标注", action: #selector(toggleTags), keyEquivalent: "l").target = self
-        let esc = view.addItem(withTitle: "退出测试或取消选择", action: #selector(stopTest), keyEquivalent: "\u{1b}")
+        let esc = view.addItem(withTitle: "退出测试或清除定位", action: #selector(stopTest), keyEquivalent: "\u{1b}")
         esc.target = self
         esc.keyEquivalentModifierMask = []
         view.addItem(.separator())
@@ -193,9 +269,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             row.target = self
             row.tag = idx
         }
-        let item = NSMenuItem()
-        bar.addItem(item)
-        item.submenu = devices
+        if !state.input.editingPreview {
+            let item = NSMenuItem()
+            bar.addItem(item)
+            item.submenu = devices
+        }
         let win = menu("窗口")
         NSApp.windowsMenu = win
         win.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")

@@ -3,8 +3,9 @@ import AtlasHardware
 import SwiftUI
 
 struct Inspector: View {
-    @ObservedObject var s: AtlasState
-    @ObservedObject var input: InputController
+    let s: AtlasState
+    let input: InputController
+    @ObservedObject var updates: PanelUpdates
     private final class Dialog: ObservableObject { @Published var showing = false }
     @StateObject private var reset = Dialog()
     private var editable: Bool { s.canTest && !s.testing && !input.bypass }
@@ -13,7 +14,7 @@ struct Inspector: View {
     private func edit(_ key: Control) {
         guard editable, key.programmable else { return }
         s.hover = nil
-        if s.selected != key.id { s.select(key.id, fromList: true) }
+        if s.locatedKey != key.id { s.locate(key.id, fromList: true) }
         input.customize(key)
     }
     private func board(_ key: Control) -> String {
@@ -45,7 +46,7 @@ struct Inspector: View {
                     }.buttonStyle(.plain).help("仅重置当前范围的按键功能")
                 }
             }
-            if s.testing || s.canTest {
+            if s.testing || (s.canTest && !input.editingPreview) {
                 Button {
                     if s.testing { s.stopTesting() } else { s.startTesting() }
                 } label: {
@@ -67,7 +68,7 @@ struct Inspector: View {
         VStack(alignment: .leading, spacing: 0) {
             inspectorHeader
             if s.canTest && !s.testing {
-                ApplicationScope(input: input, buttons: true).padding(.horizontal, 19).padding(.bottom, 8)
+                ApplicationScope(input: input, buttons: true, updates: updates).padding(.horizontal, 19).padding(.bottom, 8)
             }
             if s.hasWheelGroup {
                 HStack(spacing: 2) {
@@ -108,7 +109,7 @@ struct Inspector: View {
                     Text(status).font(.system(size: 12)).foregroundColor(s.testing ? .wire : .sub)
                         .lineSpacing(2).frame(maxWidth: .infinity, alignment: .leading).fixedSize(
                             horizontal: false, vertical: true)
-                    if editable, let id = s.selected, let key = s.control(id), key.programmable {
+                    if editable, let id = s.locatedKey, let key = s.control(id), key.programmable {
                         Button {
                             edit(key)
                         } label: {
@@ -141,13 +142,6 @@ struct Inspector: View {
                 }
             }.padding(.horizontal, 20).padding(.vertical, 11)
         }
-        .sheet(item: $input.editor) { selection in
-            AtlasKeyEditor(
-                title: selection.control.label + "  " + selection.control.title,
-                scope: input.scopeTitle, trigger: selection.trigger, existing: selection.saved,
-                onSave: { input.commit($0, for: selection) }, onCancel: { input.closeEditor() }
-            )
-        }
         .alert("重置当前按键布局？", isPresented: $reset.showing) {
             Button("取消", role: .cancel) {}
             Button("重置", role: .destructive) { input.restore(assigned) }
@@ -159,7 +153,9 @@ struct Inspector: View {
     }
     private var status: String {
         if s.scanning && s.device == nil && s.preview == nil { return "正在读取设备型号…" }
-        if !s.canTest && s.preview != nil { return "机型预览 · 仅显示默认功能" }
+        if s.preview != nil {
+            return s.device == nil ? "连接鼠标后可编辑按键。" : "机型预览只读。点「返回当前设备」可编辑按键。"
+        }
         if s.device == nil { return "离线预览 · 连接鼠标后可测试" }
         if s.testing {
             if let feedback = s.feedback { return "设备反馈 · " + feedback }
@@ -173,7 +169,7 @@ struct Inspector: View {
             return input.driverNotice ?? (source + " · 请在画布内点按或滚动。")
         }
         if input.bypass { return "已排除此应用。选择「继承」或「自定」后可编辑。" }
-        if let id = s.selected, let control = s.control(id) {
+        if let id = s.locatedKey, let control = s.control(id) {
             if !control.programmable { return control.title + " · 机械开关" }
             return control.label + "  " + control.title + "  ·  "
                 + (input.hardware?.button(for: id) == nil ? "默认 " : "板载 ") + board(control)
@@ -186,7 +182,7 @@ struct Inspector: View {
         let active = (extra == s.more)
         return Button {
             s.more = extra
-            s.selected = nil
+            s.locatedKey = nil
             s.hover = nil
             if !extra && s.orbit.pose == .bottom { s.setView(.iso) }
         } label: {
@@ -213,7 +209,7 @@ struct Inspector: View {
             }.frame(width: 122, height: 28)
                 .foregroundColor(custom ? Color.wire : Color.sub)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(label).help(label)
+        }.buttonStyle(PanelButtonStyle()).accessibilityLabel(label).help(label)
     }
     private func detection(_ key: Control, live: Bool) -> some View {
         let seen = s.seen.contains(key.id)
@@ -227,22 +223,23 @@ struct Inspector: View {
             .accessibilityElement(children: .ignore).accessibilityLabel(key.title + "，" + label)
     }
     private func controlRow(_ c: Control) -> some View {
-        let live = s.testing && s.pressed.contains(c.id)
-        let active = live || (!s.testing && (s.hover ?? s.selected) == c.id)
+        let row = s.rowState(c.id)
+        let live = row == .pressed
         return HStack(spacing: 6) {
             Button {
-                if !s.testing { s.select(c.id, fromList: true) }
+                if !s.testing { s.locate(c.id, fromList: true) }
             } label: {
                 HStack(spacing: 10) {
                     Text(c.label).font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .foregroundColor(active ? Color.selectedInk : .wire)
+                        .foregroundColor(live ? Color.selectedInk : .wire)
                         .frame(width: 34, height: 22)
                         .background(
-                            active ? Color.wire : Color.wire.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+                            live ? Color.wire : Color.wire.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
                     Text(c.title).font(.system(size: 13.2, weight: .medium)).lineLimit(1)
+                        .foregroundColor(row == .hovered ? .wire : .ink)
                     Spacer(minLength: 0)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
-            }.buttonStyle(.plain).allowsHitTesting(!s.testing).help("在模型中定位 " + c.title)
+            }.buttonStyle(PanelButtonStyle()).allowsHitTesting(!s.testing).help("在模型中定位 " + c.title)
             if s.testing {
                 detection(c, live: live)
             } else if editable && c.programmable {
@@ -255,7 +252,7 @@ struct Inspector: View {
                     } label: {
                         Image(systemName: "arrow.counterclockwise").font(.system(size: 12, weight: .semibold))
                             .frame(width: 21, height: 25).contentShape(Rectangle()).foregroundColor(.sub)
-                    }.buttonStyle(.plain).accessibilityLabel("重置 " + c.label)
+                    }.buttonStyle(PanelButtonStyle()).accessibilityLabel("重置 " + c.label)
                         .help("重置 " + c.title + "，恢复" + board(c))
                 } else {
                     Color.clear.frame(width: 21, height: 1)
@@ -265,7 +262,7 @@ struct Inspector: View {
                 if !c.programmable { Image(systemName: "lock").font(.system(size: 10)).foregroundColor(.low) }
             }
         }.padding(.horizontal, 10).frame(maxHeight: .infinity)
-            .background(active ? Color.wire.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 11))
+            .contentShape(Rectangle())
             .onHover { inside in
                 if !s.testing {
                     if inside { s.hover = c.id } else if s.hover == c.id { s.hover = nil }

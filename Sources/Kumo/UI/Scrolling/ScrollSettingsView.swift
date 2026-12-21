@@ -1,44 +1,27 @@
 import SwiftUI
 
-extension SidePanel {
+extension PanelPage {
+    private func direction(_ title: String, _ value: Binding<Bool>) -> some View {
+        HStack(spacing: 4) {
+            Toggle(title, isOn: value).labelsHidden().fixedSize()
+            Text(title).accessibilityHidden(true)
+        }
+    }
     private func axes(_ title: String, _ main: Binding<Bool>, _ v: Binding<Bool>, _ h: Binding<Bool>) -> some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 13.5, weight: .medium))
-            Spacer(minLength: 1)
+            toggleTitle(title)
             HStack(spacing: 9) {
-                Toggle("纵向", isOn: v)
-                Toggle("横向", isOn: h)
+                direction("纵向", v)
+                direction("横向", h)
             }.toggleStyle(.checkbox).font(.system(size: 12)).foregroundColor(.sub).disabled(!main.wrappedValue)
-            Toggle(title, isOn: main).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            PanelSwitch(title: title, isOn: main)
         }
     }
     private func slider(
         _ title: String, _ value: Binding<Double>, _ bounds: ClosedRange<Double>, _ step: Double, _ pattern: String
     ) -> some View {
-        HStack(spacing: 13) {
-            Text(title).font(.system(size: 13)).frame(width: 56, alignment: .leading)
-            Slider(
-                value: Binding(
-                    get: { value.wrappedValue },
-                    set: { next in
-                        value.wrappedValue = clamp((next / step).rounded() * step, bounds.lowerBound, bounds.upperBound)
-                    }), in: bounds
-            ) { Text(title) }.labelsHidden().controlSize(.small)
-            TextField(
-                title,
-                value: Binding(
-                    get: { value.wrappedValue },
-                    set: { next in
-                        guard next.isFinite else { return }
-                        let scale = pattern == "%.1f" ? 10.0 : 100.0
-                        value.wrappedValue =
-                            (clamp(next, bounds.lowerBound, bounds.upperBound) * scale).rounded() / scale
-                    }), format: .number.precision(.fractionLength(pattern == "%.1f" ? 1 : 2))
-            )
-            .textFieldStyle(.plain).multilineTextAlignment(.center).help("输入数值，按回车确认")
-            .font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundColor(.wire)
-            .frame(width: 53, height: 23).background(Color.inset, in: RoundedRectangle(cornerRadius: 5))
-        }
+        ScrollParameter(title: title, value: value, bounds: bounds, step: step, pattern: pattern)
+            .id(s.device?.id)
     }
     @ViewBuilder var scroll: some View {
         PreferenceSection {
@@ -49,16 +32,7 @@ extension SidePanel {
         HStack {
             title("滚动参数")
             Spacer()
-            Button("还原参数") {
-                let def = OPTIONS_SCROLL_DEFAULT()
-                input.change { profile in
-                    let value = profile.effective(input.scope)
-                    value.step = def.step
-                    value.speed = def.speed
-                    value.duration = def.duration
-                    value.deadZone = def.deadZone
-                }
-            }.buttonStyle(.plain).font(.system(size: 12)).foregroundColor(.wire)
+            RestoreScrollParameters(input: input).id(s.device?.id)
         }
         PreferenceSection {
             VStack(spacing: 8) {
@@ -84,13 +58,76 @@ extension SidePanel {
         -> some View
     {
         let paths: [ReferenceWritableKeyPath<OPTIONS_SCROLL_DEFAULT, ScrollHotkey?>] = [\.toggle, \.dash, \.block]
-        return HStack {
-            Text(title).font(.system(size: 13)).fixedSize()
-            Spacer(minLength: 6)
-            AtlasHotkeyButton(
-                hotkey: input.wheel(path),
-                conflicts: paths.filter { $0 != path }.compactMap { input.scroll[keyPath: $0] },
-                standardButtonCount: s.device?.standardButtonCount ?? 0)
+        return AtlasHotkeyButton(
+            title: title, hotkey: input.wheel(path),
+            conflicts: paths.filter { $0 != path }.compactMap { input.scroll[keyPath: $0] },
+            standardButtonCount: s.device?.standardButtonCount ?? 0).id(s.device?.id)
+    }
+}
+
+private struct ScrollParameter: View {
+    let title: String
+    let value: Binding<Double>
+    let bounds: ClosedRange<Double>
+    let step: Double
+    let pattern: String
+    @FocusState private var editing: Bool
+    @PanelState private var dragging = false
+
+    var body: some View {
+        HStack(spacing: 13) {
+            Text(title).font(.system(size: 13)).frame(width: 56, alignment: .leading)
+            Slider(
+                value: Binding(
+                    get: { value.wrappedValue },
+                    set: { next in
+                        value.wrappedValue = clamp((next / step).rounded() * step, bounds.lowerBound, bounds.upperBound)
+                    }), in: bounds, label: { Text(title) }, onEditingChanged: { dragging = $0 }
+            ).labelsHidden().controlSize(.small)
+            TextField(
+                title,
+                value: Binding(
+                    get: { value.wrappedValue },
+                    set: { next in
+                        guard next.isFinite else { return }
+                        let scale = pattern == "%.1f" ? 10.0 : 100.0
+                        value.wrappedValue =
+                            (clamp(next, bounds.lowerBound, bounds.upperBound) * scale).rounded() / scale
+                    }), format: .number.precision(.fractionLength(pattern == "%.1f" ? 1 : 2))
+            )
+            .focused($editing)
+            .textFieldStyle(.plain).multilineTextAlignment(.center).help("输入数值，按回车确认")
+            .font(.system(size: 12, weight: .medium, design: .monospaced)).foregroundColor(.wire)
+            .frame(width: 53, height: 23)
+            .background(dragging || editing ? Color.wire.opacity(0.11) : Color.inset, in: RoundedRectangle(cornerRadius: 5))
+            .overlay {
+                RoundedRectangle(cornerRadius: 5).strokeBorder(Color.wire.opacity(editing || dragging ? 0.7 : 0))
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+private struct RestoreScrollParameters: View {
+    let input: InputController
+    @PanelState private var revision = 0
+    @PanelState private var restored = false
+
+    var body: some View {
+        Button {
+            input.restoreScrollParameters()
+            revision &+= 1
+        } label: {
+            Label(restored ? "已还原" : "还原参数", systemImage: restored ? "checkmark" : "arrow.counterclockwise")
+                .font(.system(size: 12, weight: .medium)).foregroundColor(.wire)
+                .frame(width: 82, height: 24)
+        }
+        .buttonStyle(PanelButtonStyle())
+        .task(id: revision) {
+            guard revision != 0 else { return }
+            restored = true
+            try? await Task.sleep(nanoseconds: 850_000_000)
+            if !Task.isCancelled { restored = false }
         }
     }
 }

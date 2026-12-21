@@ -1,0 +1,13 @@
+Keyboard sounds from Mechvibes (https://mechvibes.com)
+Copyright (c) Hai Nguyen. Licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+
+CherryMX Red and CherryMX Brown with ABS keycaps, from the built-in packs
+https://github.com/hainguyents13/mechvibes/tree/7074575c7af03f9ea644e8fee3cdbd564b453a0f/soundpacks/keyboard
+Source license
+https://github.com/hainguyents13/mechvibes/blob/7074575c7af03f9ea644e8fee3cdbd564b453a0f/soundpacks/LICENSE
+
+Kumo split, trimmed, filtered, leveled and faded the press and release recordings,
+adjusted two Red timings, converted to mono PCM and mapped them to the ANSI layout.
+Some keys share samples. These adapted recordings are provided under CC BY 4.0
+independently of Kumo's application license. No endorsement is implied.

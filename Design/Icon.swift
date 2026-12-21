@@ -1,134 +1,112 @@
-// Render each physical size separately for clean edges on standard and Retina displays.
+// Kumo's icon is drawn from two round strokes. Coordinates are in the 1024 pt
+// master with a centered origin. Render smaller sizes with optical corrections.
 import AppKit
 
 guard CommandLine.arguments.count == 2 else {
-    fputs("Run swift Design/Icon.swift <output.iconset>\n", stderr)
+    fputs("Run swift -O Design/Icon.swift <output.iconset>\n", stderr)
     exit(2)
 }
-
 let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
-func color(_ rgb: Int, _ opacity: CGFloat = 1) -> CGColor {
-    CGColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255,
-            green: CGFloat((rgb >> 8) & 255) / 255,
-            blue: CGFloat(rgb & 255) / 255, alpha: opacity)
+typealias RGB = SIMD3<Double>
+let white = RGB(repeating: 255)
+func clamp(_ x: Double) -> Double { min(1, max(0, x)) }
+func mix(_ a: RGB, _ b: RGB, _ t: Double) -> RGB { a + (b - a) * clamp(t) }
+func smooth(_ a: Double, _ b: Double, _ x: Double) -> Double {
+    let t = clamp((x - a) / (b - a))
+    return t * t * (3 - 2 * t)
+}
+func glow(_ x: Double, _ width: Double) -> Double {
+    let u = x / width
+    return exp(-u * u)
 }
 
+// A white tile keeps the glass and the color on the single mouse glyph.
+func tile(_ x: Double, _ y: Double) -> (RGB, Double) {
+    let a = max(0, (abs(x) - 137) / 275), b = max(0, (abs(y) - 137) / 275)
+    let distance = (1 - pow(pow(a, 2.75) + pow(b, 2.75), 1 / 2.75)) * 275
+    let edge = clamp(distance + 0.5)
+    let shadow = 0.21 * glow(max(0, -distance - y * 0.027), 17)
+    let gray = (7 + 6 * y / 412) * smooth(0, 32, distance)
+    let alpha = edge + (1 - edge) * shadow
+    let paper = white - RGB(gray, gray, gray * 0.86)
+    return (mix(RGB(13, 18, 33), paper, edge / max(alpha, 0.0001)), alpha)
+}
+
+// One blue pigment. Highlights vary only its luminance and opacity.
+let blue = RGB(0, 128, 255)
+func tint(_ x: Double, _ y: Double) -> RGB {
+    let light = 0.006 + 0.16 * glow(y + x * 0.27 + 270, 172)
+    return mix(blue, white, light)
+}
+
+// Distance to the mouse outline and the round-ended scroll wheel. Only
+// centerlines are drawn, so the body stays hollow even at 16 px.
+func strokes(_ u: Double, _ v: Double, small: Double) -> Double {
+    // Rotate 14 degrees about the center of the tile.
+    let x = 0.9703 * u + 0.2419 * v
+    let y = 0.9703 * v - 0.2419 * u
+    let dx = 181 + 9 * small
+    let dy = 198.0
+    let a = abs(x) / dx, b = max(abs(y) - 73, 0) / dy
+    let body = abs(pow(pow(a, 2.04) + pow(b, 2.04), 1 / 2.04) - 1) * 190
+    let wheel = hypot(x, max(0, abs(y + 109 - 22 * small) - 38))
+    return min(body, wheel)
+}
+
+func pixel(_ x: Double, _ y: Double, small: Double) -> (RGB, Double) {
+    let (base, alpha) = tile(x, y)
+    guard abs(x) < 348, abs(y) < 377 else { return (base, alpha) }
+    let radius = 37 + 15 * small
+    let distance = strokes(x, y, small: small) - radius
+    let shadow = strokes(x, y - 11, small: small) - radius
+    let ground = mix(base, blue * 0.66, 0.16 * glow(max(shadow, 0), 16))
+    if distance > 1 { return (ground, alpha) }
+
+    // A fine highlight follows the upper left edge of each glass stroke.
+    let light = strokes(x - 0.43, y - 0.9, small: small) - distance - radius
+    let detail = 1 - small
+    var line = tint(x, y)
+    line = mix(line, blue * 0.89, detail * 0.48 * glow(distance + 1, 2))
+    line = mix(line, white, detail * (0.38 + 0.24 * light) * glow(distance + 3.8, 2.3))
+    line = mix(line, white, detail * (0.068 + 0.05 * light) * glow(distance + 13, 7))
+    return (mix(ground, line, clamp(0.5 - distance)), alpha)
+}
+
+let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
 func render(_ size: Int) -> Data {
-    let c = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
-                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    let unit = CGFloat(size) / 1024
-    c.translateBy(x: 0, y: CGFloat(size))
-    c.scaleBy(x: unit, y: -unit)
-    c.setLineJoin(.round)
-    c.setLineCap(.round)
-    let mint = color(0x61E2D0)
-    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-    func stroke(_ path: CGPath, _ tint: CGColor, _ width: CGFloat) {
-        c.addPath(path)
-        c.setStrokeColor(tint)
-        c.setLineWidth(width)
-        c.strokePath()
+    // Supersample the small masters before reducing to actual pixels.
+    let n = min(1024, max(512, 4 * size))
+    let scale = 1024.0 / Double(n)
+    let small = 16.0 / Double(size)
+    let image = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                          space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    let bytes = image.data!.assumingMemoryBound(to: UInt8.self)
+    for row in 0..<n {
+        for col in 0..<n {
+            let x = (Double(col) + 0.5) * scale - 512
+            let y = (Double(row) + 0.5) * scale - 512
+            let (rgb, alpha) = pixel(x, y, small: small)
+            let i = (row * n + col) * 4
+            for k in 0..<3 { bytes[i + k] = UInt8(clamping: Int((rgb[k] * alpha).rounded())) }
+            bytes[i + 3] = UInt8((255 * alpha).rounded())
+        }
     }
-    func gradient(_ colors: [CGColor]) -> CGGradient {
-        CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
-                   colors: colors as CFArray, locations: nil)!
-    }
-
-    // Continuous, flattened corners with an inset bevel and a soft base shadow.
-    let tile = CGMutablePath()
-    tile.move(to: point(512, 100))
-    for corner in 0..<4 {
-        let t = CGAffineTransform(translationX: 512, y: 512)
-            .rotated(by: CGFloat(corner) * .pi / 2)
-            .translatedBy(x: -512, y: -512)
-        tile.addLine(to: point(636, 100).applying(t))
-        tile.addCurve(to: point(924, 388).applying(t),
-                      control1: point(864, 100).applying(t),
-                      control2: point(924, 160).applying(t))
-    }
-    tile.closeSubpath()
-    c.saveGState()
-    c.setShadow(offset: CGSize(width: 0, height: -16 * unit), blur: 28 * unit, color: color(0x000000, 0.32))
-    c.addPath(tile)
-    c.setFillColor(color(0x12191F))
-    c.fillPath()
-    c.restoreGState()
-    c.saveGState()
-    c.addPath(tile)
-    c.clip()
-    c.drawLinearGradient(gradient([color(0x2C3B42), color(0x131D25), color(0x0D131B)]),
-                         start: point(350, 100), end: point(674, 924),
-                         options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-    c.drawRadialGradient(gradient([color(0x33BFA7, 0.13), color(0x33BFA7, 0)]),
-                         startCenter: point(605, 330), startRadius: 0,
-                         endCenter: point(605, 330), endRadius: 476, options: [])
-    stroke(tile, color(0xC6E5ED, 0.18), 9)
-    c.restoreGState()
-
-    // Mouse in plan view. The palm follows a sparse, curved wireframe.
-    c.translateBy(x: 516, y: 509)
-    c.rotate(by: 32 * .pi / 180)
-    let body = CGMutablePath()
-    body.move(to: point(0, -302))
-    body.addCurve(to: point(203, -110), control1: point(128, -302), control2: point(202, -239))
-    body.addCurve(to: point(216, 93), control1: point(204, -44), control2: point(215, 8))
-    body.addCurve(to: point(0, 304), control1: point(218, 227), control2: point(135, 304))
-    body.addCurve(to: point(-216, 93), control1: point(-135, 304), control2: point(-218, 227))
-    body.addCurve(to: point(-203, -110), control1: point(-215, 8), control2: point(-204, -44))
-    body.addCurve(to: point(0, -302), control1: point(-202, -239), control2: point(-128, -302))
-    body.closeSubpath()
-    let seam = CGMutablePath()
-    seam.move(to: point(-207, -63))
-    seam.addCurve(to: point(207, -63), control1: point(-109, -17), control2: point(109, -17))
-
-    c.saveGState()
-    c.addPath(body)
-    c.clip()
-    c.drawLinearGradient(gradient([color(0x25464A), color(0x11202A), color(0x101F27)]),
-                         start: point(-120, -250), end: point(160, 250),
-                         options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-    let mesh = CGMutablePath()
-    for side: CGFloat in [-1, 1] {
-        mesh.move(to: point(side * 81, -32))
-        mesh.addCurve(to: point(side * 51, 304), control1: point(side * 108, 99), control2: point(side * 111, 228))
-    }
-    for y: CGFloat in size > 48 ? [43, 160] : [99] {
-        mesh.move(to: point(-222, y))
-        mesh.addCurve(to: point(222, y), control1: point(-111, y + 79), control2: point(111, y + 79))
-    }
-    if size >= 32 { stroke(mesh, color(0x55CBBF, 0.68), size < 64 ? 18 : 12) }
-    c.restoreGState()
-
-    c.saveGState()
-    c.setShadow(offset: .zero, blur: 32 * unit, color: color(0x3DE7C4, 0.28))
-    stroke(body, mint, size <= 32 ? 48 : 32)
-    stroke(seam, mint, size <= 32 ? 34 : 23)
-    c.restoreGState()
-
-    if size >= 48 {
-        c.setStrokeColor(mint)
-        c.setLineWidth(18)
-        c.strokeLineSegments(between: [point(0, -294), point(0, -247),
-                                       point(0, -94), point(0, -32)])
-    }
-    let wheelWidth: CGFloat = size < 48 ? 78 : 58
-    let wheel = CGPath(roundedRect: CGRect(x: -wheelWidth / 2, y: -225,
-                                           width: wheelWidth, height: 113),
-                       cornerWidth: wheelWidth / 2, cornerHeight: wheelWidth / 2, transform: nil)
-    c.addPath(wheel)
-    c.setFillColor(color(0xA1FFEA))
-    c.fillPath()
-    let bitmap = NSBitmapImageRep(cgImage: c.makeImage()!)
-    return bitmap.representation(using: .png, properties: [:])!
+    let bitmap = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                           space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    bitmap.interpolationQuality = .high
+    bitmap.draw(image.makeImage()!, in: CGRect(x: 0, y: 0, width: size, height: size))
+    return NSBitmapImageRep(cgImage: bitmap.makeImage()!).representation(using: .png, properties: [:])!
 }
 
+var cache = [Int: Data]()
 for dimension in [16, 32, 128, 256, 512] {
     for scale in [1, 2] {
         let suffix = scale == 1 ? "" : "@2x"
         let name = "icon_\(dimension)x\(dimension)\(suffix).png"
-        try render(dimension * scale).write(to: output.appendingPathComponent(name))
+        let size = dimension * scale
+        if cache[size] == nil { cache[size] = render(size) }
+        try cache[size]!.write(to: output.appendingPathComponent(name))
     }
 }

@@ -10,9 +10,13 @@ extension View {
 
 struct ScrollRegion: NSViewRepresentable {
     final class Marker: NSView {
+        weak var pane: WorkspacePane?
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            var parent = superview
+            while let view = parent, !(view is WorkspacePane) { parent = view.superview }
+            pane = parent as? WorkspacePane
             if window == nil { ScrollRegion.markers.remove(self) }
             else { ScrollRegion.markers.add(self) }
         }
@@ -34,7 +38,7 @@ struct ScrollRegion: NSViewRepresentable {
         // Some wheels omit the window number. The host PID was already checked.
         let number = event.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent)
         return markers.allObjects.contains { marker in
-            guard let window = marker.window, window.isVisible, !window.isMiniaturized,
+            guard marker.pane?.active != false, let window = marker.window, window.isVisible, !window.isMiniaturized,
                   window.attachedSheet == nil, !marker.isHiddenOrHasHiddenAncestor,
                   number <= 0 || number == Int64(window.windowNumber) else { return false }
             let local = window.convertPoint(fromScreen: point)

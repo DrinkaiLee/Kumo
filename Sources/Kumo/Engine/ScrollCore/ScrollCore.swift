@@ -582,7 +582,7 @@ class ScrollCore: ScrollActionPort {
     
     // MARK: - 事件运行管理
     // 启动
-    func enable() {
+    func enable(keyboard: Bool) {
         // Guard
         if isActive { return }
         isActive = true
@@ -593,25 +593,25 @@ class ScrollCore: ScrollActionPort {
                 handleBy: scrollEventCallBack,
                 listenOn: .cgAnnotatedSessionEventTap,
                 placeAt: .tailAppendEventTap,
-                for: .defaultTap
+                for: .defaultTap, supervision: .engine
             )
             scrollEventInterceptor?.onRestart = {
                 ScrollCore.shared.cancelWPSZoom()
                 ScrollPoster.shared.stop(.TrackingEnd)
             }
             hotkeyEventInterceptor = try Interceptor(
-                event: hotkeyEventMask,
+                event: AtlasEventGate.eventMask(hotkeyEventMask, keyboard: keyboard),
                 handleBy: hotkeyEventCallBack,
                 listenOn: .cgAnnotatedSessionEventTap,
                 placeAt: .tailAppendEventTap,
-                for: .listenOnly
+                for: .listenOnly, supervision: .engine
             )
             mouseEventInterceptor = try Interceptor(
                 event: mouseLeftEventMask,
                 handleBy: mouseLeftEventCallBack,
                 listenOn: .cgAnnotatedSessionEventTap,
                 placeAt: .tailAppendEventTap,
-                for: .listenOnly
+                for: .listenOnly, supervision: .engine
             )
             // 初始化滚动事件发送器
             ScrollPoster.shared.create()

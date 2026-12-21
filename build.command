@@ -16,6 +16,10 @@ fi
 target="$PWD/Kumo.app"
 plist="$PWD/Design/Info.plist"
 bundle_id="$(/usr/bin/plutil -extract CFBundleIdentifier raw "$plist")"
+if [[ "${1:-}" == "--preview" ]]; then
+    target="$PWD/KumoEditPreview.app"
+    bundle_id="local.kumo.KumoEditPreview"
+fi
 if [[ -L "$target" || ( -e "$target" && "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$target/Contents/Info.plist" 2>/dev/null || true)" != "$bundle_id" ) ]]; then
     print -u2 "无法替换 $target。请先移走重名的文件或符号链接。"
     exit 1
@@ -40,13 +44,21 @@ if /usr/bin/codesign -d "$binary" 2>/dev/null; then
 fi
 /usr/bin/strip -S "$binary"
 /usr/bin/install -m 644 "$plist" "$app/Contents/Info.plist"
+if [[ "${1:-}" == "--preview" ]]; then
+    /usr/bin/plutil -replace CFBundleIdentifier -string "$bundle_id" "$app/Contents/Info.plist"
+    /usr/bin/plutil -replace CFBundleName -string KumoEditPreview "$app/Contents/Info.plist"
+    /usr/bin/plutil -replace CFBundleDisplayName -string KumoEditPreview "$app/Contents/Info.plist"
+fi
 # Only ship model definitions and the fallback mesh. Local preferences and
 # development files do not belong in the release, even if placed beside a model.
 mice="$app/Contents/Resources/Mice"
 /bin/mkdir -p "$mice"
 /usr/bin/install -m 644 Sources/Kumo/Mice/generic.mesh.json Sources/Kumo/Mice/*.kumo.json(.) "$mice/"
+sounds="$app/Contents/Resources/KeySounds"
+/bin/mkdir -p "$sounds"
+/usr/bin/install -m 644 Sources/Kumo/KeySounds/{red.plist,brown.plist,Notice.txt} "$sounds/"
 /bin/cp -R Design/Licenses Design/zh-Hans.lproj "$app/Contents/Resources/"
-/usr/bin/swift Design/Icon.swift "$stage/Kumo.iconset"
+/usr/bin/swift -O Design/Icon.swift "$stage/Kumo.iconset"
 /usr/bin/iconutil -c icns -o "$app/Contents/Resources/Kumo.icns" "$stage/Kumo.iconset"
 /usr/bin/codesign --sign "$sign_identity" --timestamp=none "$app"
 /usr/bin/codesign --verify --strict "$app"

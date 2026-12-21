@@ -161,7 +161,7 @@ struct AtlasBindingChoice: Identifiable {
     }
     static func options(for trigger: RecordedEvent?, query: String, category: String) -> [Self] {
         let allowHardware = trigger.map { $0.type == .mouse && LogiCenter.shared.isLogiCode($0.code) } ?? false
-        let pulse = isWheelEvent(trigger)
+        let pulse = isWheelEvent(trigger) || trigger?.type == .keyboard
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return catalog.filter { item in
             (allowHardware || item.section != "罗技设备") && (!pulse || !requiresHold(item.id))

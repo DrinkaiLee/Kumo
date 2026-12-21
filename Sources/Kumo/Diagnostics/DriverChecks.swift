@@ -23,6 +23,17 @@ func checkDriverPolicy() {
     paused.trusted = true
     precondition(paused.state == .paused && !paused.canStart)
 
+    let raw = ButtonCore.shared.dispatchEventMask | ScrollCore.shared.hotkeyEventMask
+    let mouseOnly = AtlasEventGate.eventMask(raw, keyboard: false)
+    precondition(AtlasEventGate.eventMask(raw, keyboard: true) == raw)
+    for type: CGEventType in [.keyDown, .keyUp] {
+        precondition(mouseOnly & (1 << type.rawValue) == 0)
+    }
+    for type: CGEventType in [.flagsChanged, .leftMouseDown, .otherMouseDown, .otherMouseUp] {
+        precondition(mouseOnly & (1 << type.rawValue) != 0)
+    }
+    print("PASS mouse and modifier event masks with and without keyboard access")
+
     var click = ButtonFeedback()
     for button in ["G4", "G5", "G6", "G7", "G8", "G9", "tiltL", "tiltR"] {
         precondition(click.button(button, down: true, at: 0, source: .receiver).map { $0.1 } == [true])

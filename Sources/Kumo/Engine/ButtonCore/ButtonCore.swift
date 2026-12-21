@@ -61,15 +61,15 @@ final class ButtonCore {
         return original
     }
 
-    func enable() {
+    func enable(keyboard: Bool) {
         guard !isActive else { return }
         do {
             let interceptor = try Interceptor(
-                event: dispatchEventMask,
+                event: AtlasEventGate.eventMask(dispatchEventMask, keyboard: keyboard),
                 handleBy: buttonEventCallBack,
                 listenOn: dispatchEventTapLocation,
                 placeAt: .tailAppendEventTap,
-                for: .defaultTap
+                for: .defaultTap, supervision: .engine
             )
             interceptor.onRestart = { InputProcessor.shared.clearActiveBindings() }
             dispatchInterceptor = interceptor
@@ -87,7 +87,4 @@ final class ButtonCore {
         InputProcessor.shared.clearActiveBindings()
     }
 
-    func toggle() {
-        isActive ? disable() : enable()
-    }
 }

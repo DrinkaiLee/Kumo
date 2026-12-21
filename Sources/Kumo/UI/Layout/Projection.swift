@@ -29,6 +29,29 @@ struct Orbit: Equatable {
         pan = .zero
         zoom = 1.0
     }
+    /// The keyboard's wide aspect needs a shallower yaw than the mouse.
+    static func keyboard(_ pose: Pose) -> Orbit {
+        var orbit = Orbit()
+        orbit.choose(pose)
+        if pose == .iso { orbit.yaw = 13; orbit.elevation = 56 }
+        return orbit
+    }
+    var keyboardEye: Double? {
+        // Approach the orthographic plan and profile views continuously.
+        let tilt = abs(elevation)
+        let t = clamp(min(tilt / 28, (90 - tilt) / 34))
+        return t < 0.0001 ? nil : 1180 / (t * t * (3 - 2 * t))
+    }
+    var keyboardSize: CGSize {
+        let t = clamp((90 - abs(elevation)) / 34)
+        return CGSize(width: 1720, height: 600 + 296 * t * t * (3 - 2 * t))
+    }
+    var centered: Orbit {
+        var orbit = self
+        orbit.zoom = 1
+        orbit.pan = .zero
+        return orbit
+    }
     // The canvas is flipped, so upward movement already has a negative Y.
     // For a point facing the viewer, screen Y grows with elevation.
     mutating func drag(dx: Double, dy: Double, panning: Bool, in size: CGSize) {
@@ -52,10 +75,38 @@ struct Projection {
     let center: CGPoint
     let pixelsPerMM: Double
     let size: CGSize
-    let projected: [Point3]
-    let targets: [String: Point3]
-    init(_ shell: Shell, _ size: CGSize, _ view: Orbit, labels: Bool) {
+    private(set) var projected: [Point3]
+    private(set) var targets: [String: Point3]
+    private let midpoint: Point3
+    private let eyeDistance: Double?
+
+    // Depth is divided by the same w as x and y. Its screen-space
+    // interpolation then stays linear for triangle and edge occlusion.
+    private static func camera(_ p: Point3, _ h: Point3, _ v: Point3, _ z: Point3, _ eye: Double?) -> Point3 {
+        let local = Point3(simd_dot(p, h), simd_dot(p, v), simd_dot(p, z))
+        guard let eye else { return local }
+        return local * (eye / (eye - local.z))
+    }
+
+    func project(_ point: Point3) -> Point3 {
+        let local = Self.camera(point, horizontal, vertical, toward, eyeDistance)
+        return (local - midpoint) * pixelsPerMM + Point3(center.x, center.y, 0)
+    }
+
+    /// Retain the original camera fit even for keys at the edge of the board.
+    func moving(_ key: String, in shell: Shell, by delta: Point3) -> Self {
+        guard let ranges = shell.travelRanges[key], delta != .zero else { return self }
+        var shifted = self
+        for range in ranges {
+            for i in range { shifted.projected[i] = project(shell.points[i] + delta) }
+        }
+        if let target = shell.targets[key] { shifted.targets[key] = project(target + delta) }
+        return shifted
+    }
+
+    init(_ shell: Shell, _ size: CGSize, _ view: Orbit, labels: Bool, eyeDistance: Double? = nil) {
         self.size = size
+        self.eyeDistance = eyeDistance
         let a = view.yaw * .pi / 180
         let e = view.elevation * .pi / 180
         let h = Point3(cos(a), sin(a), 0)
@@ -65,21 +116,23 @@ struct Projection {
         vertical = v
         toward = z
         func local(_ p: Point3) -> Point3 {
-            Point3(simd_dot(p, h), simd_dot(p, v), simd_dot(p, z))
+            Self.camera(p, h, v, z, eyeDistance)
         }
         let raw = shell.points.map(local)
         var lo = Point3(repeating: Double.infinity)
         var hi = -lo
-        for p in raw {
+        for p in shell.framing?.map(local) ?? raw {
             lo = simd_min(lo, p)
             hi = simd_max(hi, p)
         }
         let box = hi - lo
-        let verticalRail = abs(h.y) < 0.57
-        let padX: Double = labels && verticalRail ? 160 : 90
-        let padY: Double = labels && !verticalRail ? 118 : 54
+        // Interpolate the two margins as annotations change sides.
+        let rail = clamp((abs(h.y) - 0.46) / 0.11)
+        let padX: Double = labels ? mix(160, 90, rail) : 90
+        let padY: Double = labels ? mix(54, 118, rail) : 54
         let scale = min(max(100, size.width - padX) / box.x, max(100, size.height - padY) / box.y) * view.zoom
         let middle = (lo + hi) * 0.5
+        midpoint = middle
         let origin = Point3(size.width / 2 + view.pan.x, size.height / 2 + view.pan.y, 0.0)
         func screen(_ p: Point3) -> Point3 { (p - middle) * scale + origin }
         center = CGPoint(x: origin.x, y: origin.y)
@@ -93,6 +146,7 @@ struct Stroke2D {
     var a, b: CGPoint
     var ink: Ink
     var key: String?
+    var sourceVertex: Int = -1
 }
 struct Frame {
     let projection: Projection
@@ -106,9 +160,10 @@ struct Frame {
     let shell: Shell
     let epsilon: Double
 
-    init(_ shell: Shell, size: CGSize, view: Orbit, labels: Bool, mesh: Bool, showHidden: Bool) {
+    init(_ shell: Shell, size: CGSize, view: Orbit, labels: Bool, mesh: Bool, showHidden: Bool,
+         eyeDistance: Double? = nil, traceStrokes: Bool = true, using prepared: Projection? = nil) {
         self.shell = shell
-        projection = Projection(shell, size, view, labels: labels)
+        projection = prepared ?? Projection(shell, size, view, labels: labels, eyeDistance: eyeDistance)
         resolution = min(1.45, 1300 / max(size.width, size.height, 1))
         width = max(1, Int(size.width * resolution) + 1)
         height = max(1, Int(size.height * resolution) + 1)
@@ -120,8 +175,11 @@ struct Frame {
         for (i, f) in shell.faces.enumerated() {
             raster(points[f.a], points[f.b], points[f.c], i)
         }
+        // Keyboard artwork clips its vector strokes against the actual
+        // triangles. It needs this frame's depth and owner buffers only.
+        guard traceStrokes else { return }
         for edge in shell.strokes where mesh || edge.ink != .section {
-            trace(points[edge.a], points[edge.b], edge.ink, edge.key, showHidden)
+            trace(points[edge.a], points[edge.b], edge.ink, edge.key, showHidden, source: edge.a)
         }
         for crease in shell.creases {
             let l = normals[crease.first]
@@ -203,7 +261,8 @@ struct Frame {
         }
         return hit
     }
-    private mutating func trace(_ a: Point3, _ b: Point3, _ ink: Ink, _ key: String?, _ hiddenEdges: Bool) {
+    private mutating func trace(_ a: Point3, _ b: Point3, _ ink: Ink, _ key: String?, _ hiddenEdges: Bool,
+                                source: Int = -1) {
         let diff = b - a
         let length = max(abs(diff.x), abs(diff.y))
         if length < 0.035 || max(a.x, b.x) < 0 || min(a.x, b.x) > projection.size.width || max(a.y, b.y) < 0
@@ -219,7 +278,8 @@ struct Frame {
             if on != current {
                 let end = a + diff * (Double(i) / Double(steps))
                 let st = Stroke2D(
-                    a: CGPoint(x: start.x, y: start.y), b: CGPoint(x: end.x, y: end.y), ink: ink, key: key)
+                    a: CGPoint(x: start.x, y: start.y), b: CGPoint(x: end.x, y: end.y), ink: ink, key: key,
+                    sourceVertex: source)
                 if current {
                     visible.append(st)
                 } else if hiddenEdges && ink != .section && ink != .texture {

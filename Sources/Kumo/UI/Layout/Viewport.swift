@@ -4,24 +4,96 @@ import SwiftUI
 
 struct CanvasBridge: NSViewRepresentable {
     @ObservedObject var state: AtlasState
-    func makeNSView(context: Context) -> ModelViewport {
-        let v = ModelViewport()
+    func makeNSView(context: Context) -> WireSurface {
+        let surface = WireSurface(frame: .zero)
+        surface.wantsLayer = true
+        surface.layerContentsRedrawPolicy = .onSetNeedsDisplay
+        let v = surface.viewport
+        v.wantsLayer = true
+        v.layerContentsRedrawPolicy = .onSetNeedsDisplay
+        v.autoresizingMask = [.width, .height]
         v.state = state
-        return v
+        v.staticRendering = context.environment.staticRendering
+        surface.addSubview(v)
+        return surface
     }
-    func updateNSView(_ view: ModelViewport, context: Context) {
-        view.state = state
-        view.needsDisplay = true
+    func updateNSView(_ view: WireSurface, context: Context) {
+        view.viewport.update(state, reduceMotion: context.environment.accessibilityReduceMotion)
     }
 }
+
+/// Give Core Animation the original bitmap directly. Drawing the entire image
+/// into an extended-range window with CGContext.draw converts millions of
+/// pixels on each switch. Only the live overlay needs a new backing store.
+final class WireSurface: NSView {
+    let viewport = ModelViewport()
+    var image: CGImage? {
+        didSet { if oldValue !== image { needsDisplay = true } }
+    }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.contents = image }
+}
+
 final class ModelViewport: NSView {
+    let motion = CameraMotion()
+    private var renderer: WireRenderer?
+    private var rendererRevision = -1
+    private var accelerated = false
     weak var state: AtlasState?
+    var staticRendering = false
     override var isFlipped: Bool { true }
     private var cache: Frame?
     private var tags: [Tag] = []
     private var oldOrbit: Orbit?
     private var lastModel = -1
-    private var priorFlags: [Bool] = []
+    private var lastStyle: WireStyle?
+    private var lastFocus = Set<String>()
+    private var lastDevices: [String] = []
+    private let wires = WireCache()
+
+    private func style(_ s: AtlasState) -> WireStyle {
+        WireStyle(
+            size: bounds.size, scale: window?.backingScaleFactor ?? 1,
+            dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua,
+            contrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast,
+            labels: s.labels, grid: s.grid, hidden: s.hidden)
+    }
+
+    func update(_ s: AtlasState, reduceMotion: Bool = false) {
+        motion.set(s.displayOrbit, in: self,
+                   animated: !staticRendering && !reduceMotion && !s.testing && lastModel == s.modelRevision)
+        let changed =
+            state !== s || lastModel != s.modelRevision || oldOrbit != s.displayOrbit
+            || lastStyle != style(s) || lastFocus != s.focus
+        state = s
+        if changed {
+            needsLayout = true
+            needsDisplay = true
+        } else if lastDevices != s.devices.map(\.id) {
+            prepareOtherDevice(s, style: style(s))
+        }
+    }
+
+    private func prepareOtherDevice(_ s: AtlasState, style: WireStyle) {
+        lastDevices = s.devices.map(\.id)
+        let other = s.devices.lazy.compactMap { s.library.match($0)?.id }
+            .first { $0 != s.definition?.id && s.library.isBuiltin($0) }
+        wires.warm(other, style: style, library: s.library)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changed {
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsLayout = true
+        needsDisplay = true
+    }
     private var lastPoint = CGPoint.zero
     private var downPoint = CGPoint.zero
     private var dragging = false
@@ -37,31 +109,80 @@ final class ModelViewport: NSView {
     }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        needsLayout = true
         needsDisplay = true
     }
-    override func draw(_ dirtyRect: NSRect) {
-        guard let s = state, bounds.width > 1, bounds.height > 1 else { return }
-        let flags = [s.grid, s.labels, s.hidden]
-        if lastModel != s.modelRevision || cache?.projection.size != bounds.size || oldOrbit != s.orbit
-            || flags != priorFlags
-        {
-            cache = Frame(
-                s.shell, size: bounds.size, view: s.orbit, labels: s.labels, mesh: s.grid, showHidden: s.hidden)
-            lastModel = s.modelRevision
-            priorFlags = flags
-            oldOrbit = s.orbit
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard let surface = superview as? WireSurface, let s = state,
+            bounds.width > 1, bounds.height > 1
+        else { return }
+        let orbit = motion.presented ?? s.displayOrbit
+        let style = style(s)
+        if motion.running {
+            if rendererRevision != s.modelRevision {
+                renderer?.hide()
+                renderer = WireRenderer(shell: s.shell, keyboard: false)
+                rendererRevision = s.modelRevision
+            }
+            if let renderer {
+                let p = Projection(s.shell, bounds.size, orbit, labels: style.labels)
+                let look = WireRenderer.Style(dark: style.dark, grid: style.grid, hidden: style.hidden)
+                if renderer.present(p, style: look, in: self, rect: bounds) {
+                    accelerated = true
+                    surface.image = nil
+                    tags = []
+                    return
+                }
+            }
         }
-        guard let frame = cache else { return }
-        let draw = WireDrawing(
-            frame: frame, keys: s.focus, labels: s.labels,
-            isDark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua,
-            increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
-        draw.drawShell()
+        if accelerated { renderer?.hide(); accelerated = false }
+        let id = s.isBuiltin && orbit == Orbit() && !inLiveResize && !staticRendering ? s.definition?.id : nil
+        var plate = id.flatMap { wires.plate($0, style: style) }
+        if lastModel != s.modelRevision || oldOrbit != orbit || lastStyle != style || cache == nil {
+            cache = plate?.frame ?? style.project(s.shell, view: orbit)
+            lastModel = s.modelRevision
+            oldOrbit = orbit
+            lastStyle = style
+        }
+        if !inLiveResize && !staticRendering { prepareOtherDevice(s, style: style) }
+        if let id, plate == nil, let frame = cache, let fresh = WirePlate(style: style, frame: frame) {
+            wires.insert(fresh, id: id)
+            plate = fresh
+        }
+        surface.image = plate?.image
+        s.onOpeningFrame?(self)
+    }
+
+    // Share the exact projection and the already rendered lines with the opening.
+    func openingDrawing() -> (Frame, CGImage)? {
+        guard let cache, let style = lastStyle, let state,
+            lastModel == state.modelRevision, style.size == bounds.size,
+            let image = (superview as? WireSurface)?.image ?? WirePlate(style: style, frame: cache)?.image
+        else { return nil }
+        return (cache, image)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !accelerated, let s = state, let frame = cache, let style = lastStyle,
+            let context = NSGraphicsContext.current?.cgContext
+        else { return }
+        lastFocus = s.focus
+        let draw = style.drawing(frame, focus: lastFocus)
+        if (superview as? WireSurface)?.image == nil { draw.drawShell(in: context) }
+        draw.highlight(in: context)
         tags = draw.tags()
         draw.annotate(tags)
         draw.compass()
     }
     private func hit(_ point: CGPoint) -> String? {
+        guard !motion.running else { return nil }
         for tag in tags {
             if tag.rect.insetBy(dx: -3, dy: -4).contains(point)
                 || hypot(tag.point.x - point.x, tag.point.y - point.y) < 7
@@ -79,7 +200,7 @@ final class ModelViewport: NSView {
         (key == nil ? NSCursor.openHand : .pointingHand).set()
     }
     override func mouseExited(with e: NSEvent) {
-        state?.hover = nil
+        if state?.hover != nil { state?.hover = nil }
         NSCursor.arrow.set()
     }
     override func mouseDown(with e: NSEvent) {
@@ -98,17 +219,19 @@ final class ModelViewport: NSView {
         let p = local(e)
         if !dragging && hypot(p.x - downPoint.x, p.y - downPoint.y) < 3 { return }
         dragging = true
-        s.hover = nil
+        if s.hover != nil { s.hover = nil }
         NSCursor.closedHand.set()
         let dx = p.x - lastPoint.x
         let dy = p.y - lastPoint.y
-        s.orbit.drag(dx: dx, dy: dy, panning: e.modifierFlags.contains(.shift), in: bounds.size)
+        var camera = motion.takeOver() ?? s.orbit
+        camera.drag(dx: dx, dy: dy, panning: e.modifierFlags.contains(.shift), in: bounds.size)
+        s.orbit = camera
         lastPoint = p
     }
     override func mouseUp(with e: NSEvent) {
         if state?.testClick(e) == true { return }
         guard let s = state, !s.testing else { return }
-        if !dragging { s.select(hit(local(e))) }
+        if !dragging { s.locate(hit(local(e))) }
         dragging = false
         mouseMoved(with: e)
     }

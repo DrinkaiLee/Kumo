@@ -2,7 +2,7 @@ import Cocoa
 
 final class MonitorWindowController: NSWindowController, NSWindowDelegate {
     private let monitor = MonitorViewController()
-    static let shared=MonitorWindowController()
+    static let shared = MonitorWindowController()
 
     init() {
         let size = NSSize(width: 1200, height: 750)
@@ -35,14 +35,18 @@ final class MonitorWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError("Use init()") }
 
     override func showWindow(_ sender: Any?) {
-        AtlasEventGate.activeMonitor=self
+        // Opening starts a capture. Raising an existing window must respect
+        // a manual pause, including when it was minimized or hidden.
+        let opening = AtlasEventGate.activeMonitor !== self
+        AtlasEventGate.activeMonitor = self
         super.showWindow(sender)
+        if opening { monitor.startRecording() }
     }
 
     func windowWillClose(_ notification: Notification) {
         monitor.stopRecording()
         monitor.clear()
-        AtlasEventGate.activeMonitor=nil
+        AtlasEventGate.activeMonitor = nil
     }
 }
 

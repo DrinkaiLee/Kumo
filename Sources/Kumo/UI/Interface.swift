@@ -23,7 +23,7 @@ struct TinyButton: View {
 }
 
 /// A single glass surface shared by a group of related controls.
-private struct ToolChoice: View {
+struct ToolChoice: View {
     let text: String
     var symbol: String? = nil
     var active: Bool
@@ -44,68 +44,109 @@ private struct ToolChoice: View {
     }
 }
 
-struct ViewPicker: View {
-    @ObservedObject var s: AtlasState
+/// A common camera strip keeps view and scale controls together, outside
+/// both the draggable title bar and the interactive model's hit area.
+struct CameraBar: View {
+    let views: [Pose]
+    @Binding var orbit: Orbit
+    var revision = 0
+    let preview: (Pose?) -> Void
+    let choose: (Pose) -> Void
+    let zoom: (Double) -> Void
+
     var body: some View {
-        HStack(spacing: 1) {
-            ForEach(Pose.allCases, id: \.self) { pose in
-                ToolChoice(text: pose.rawValue, active: s.orbit.pose == pose) { s.setView(pose) }
-            }
-        }.padding(4).floatingControls().accessibilityElement(children: .contain).accessibilityLabel("观察视角")
+        HStack(spacing: 12) {
+            GlassSegments(
+                title: "观察视角", labels: views.map(\.rawValue),
+                selected: orbit.pose.flatMap { views.firstIndex(of: $0) }, step: 56, revision: revision,
+                onPreview: { preview($0.map { views[$0] }) }
+            ) { choose(views[$0]) }
+            HStack(spacing: 1) {
+                TinyButton(icon: "minus", help: "缩小") { zoom(1 / 1.15) }
+                Button {
+                    orbit.zoom = 1
+                    orbit.pan = .zero
+                } label: {
+                    Text("\(Int((orbit.zoom*100).rounded()))%").frame(width: 46, height: 29)
+                        .font(.system(size: 12.5, weight: .semibold)).monospacedDigit().foregroundColor(.ink)
+                }.buttonStyle(.plain).help("恢复原始缩放")
+                TinyButton(icon: "plus", help: "放大") { zoom(1.15) }
+                Divider().frame(height: 15).padding(.horizontal, 5)
+                TinyButton(icon: "viewfinder", help: "复位视角（双击画布）") { choose(.iso) }
+            }.padding(4).floatingControls().fixedSize()
+        }.fixedSize()
     }
 }
 
 struct AtlasWindow: View {
-    @ObservedObject var s: AtlasState
-    private var hasModel: Bool { s.device != nil || s.preview != nil }
+    let s: AtlasState
+    @ObservedObject private var navigation: WorkspaceNavigation
+
+    init(s: AtlasState) {
+        self.s = s
+        navigation = s.workspaceNavigation
+    }
+    private static let appIcon = Bundle.main.url(forResource: "Kumo", withExtension: "icns")
+        .flatMap { NSImage(contentsOf: $0) }
+    @Environment(\.staticRendering) private var snapshot
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            HStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    if hasModel {
-                        modelHeader
-                        CanvasBridge(state: s).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        footer
-                    } else {
-                        VStack(spacing: 12) {
-                            Image(systemName: "computermouse").font(.system(size: 48, weight: .light))
-                                .foregroundColor(.wire).accessibilityHidden(true)
-                            Text(s.scanning ? "正在识别鼠标" : (s.sleepingReceivers > 0 ? "接收器已连接" : "连接鼠标"))
-                                .font(.title2.weight(.semibold))
-                            if s.scanning {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Text(s.sleepingReceivers > 0 ? "轻轻移动鼠标以唤醒设备。" : "连接外接鼠标后，Kumo 会自动载入对应配置。")
-                                    .foregroundColor(.low)
-                                Button("重新检测") { s.refresh() }.primaryAction().controlSize(.large).padding(.top, 4)
-                            }
-                        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }.frame(maxWidth: .infinity)
-                SidePanel(s: s, input: s.input).frame(width: 366)
-                    .background(InspectorBackground()).padding(.trailing, 12).padding(.bottom, 12)
+        ZStack(alignment: .top) {
+            if snapshot {
+                if navigation.current == .keyboard { KeyboardWorkspace(scene: s.keyboardView, input: s.input) }
+                else { MouseWorkspace(s: s) }
+            } else {
+                WorkspaceDeck(state: s, selection: navigation.current)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            header
         }.frame(minWidth: 990, minHeight: 674)
             .background(WorkspaceBackground()).foregroundColor(.ink)
             .ignoresSafeArea()
+            .modifier(KeyEditorPresentation(input: s.input))
+            .modifier(KeyboardBindingPresentation(bindings: s.input.keyboardBindings))
     }
 
     private var header: some View {
         ZStack {
             HStack(spacing: 8) {
-                Image(systemName: "cube.transparent").font(.system(size: 19, weight: .semibold)).foregroundColor(.wire)
-                Text("Kumo").font(.system(size: 16, weight: .semibold))
+                if let appIcon = Self.appIcon {
+                    Image(nsImage: appIcon).resizable().interpolation(.high)
+                        .frame(width: 28, height: 28).accessibilityHidden(true)
+                } else {
+                    Image(systemName: "computermouse.fill").font(.system(size: 19)).foregroundColor(.wire)
+                }
+                Text(s.input.editingPreview ? "Kumo · 编辑预览" : "Kumo").font(.system(size: 16, weight: .semibold))
                 Spacer(minLength: 12)
+            }.padding(.leading, 91).padding(.trailing, 16)
+            let workspaces = DeviceWorkspace.allCases
+            GlassSegments(
+                title: "设备类型", labels: workspaces.map(\.rawValue),
+                selected: workspaces.firstIndex(of: navigation.current), step: 88
+            ) { s.selectWorkspace(workspaces[$0]) }
+        }.frame(height: 62)
+    }
+}
+
+struct MouseWorkspace: View {
+    @ObservedObject var s: AtlasState
+    private var hasModel: Bool { s.device != nil || s.preview != nil }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
                 devices
                 HStack(spacing: 2) {
-                    TinyButton(icon: "arrow.clockwise", help: "重新检测鼠标") { s.refresh() }.disabled(s.scanning)
+                    if !s.input.editingPreview {
+                        TinyButton(icon: "arrow.clockwise", help: "重新检测鼠标") { s.refresh() }.disabled(s.scanning)
+                    }
                     TinyButton(icon: "info.circle", help: "设备详情", chosen: s.info) { s.info.toggle() }
                         .popover(isPresented: $s.info, arrowEdge: .bottom) { DeviceDetails(s: s) }
                 }.padding(4).floatingControls()
-            }.padding(.leading, 91).padding(.trailing, 16)
-            if hasModel { ViewPicker(s: s) }
-        }.frame(height: 62)
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.trailing, 16).frame(height: 62)
+            content
+        }
     }
 
     @ViewBuilder private var devices: some View {
@@ -117,17 +158,16 @@ struct AtlasWindow: View {
                     .font(.system(size: 12, weight: .medium)).padding(.horizontal, 13).frame(height: 36)
             }.buttonStyle(.plain).floatingControls()
         } else if s.devices.count == 2 && Set(s.devices.map(\.profile)) == [.g502, .g304] {
-            HStack(spacing: 2) {
-                ForEach(s.devices) { d in
-                    let current = d.id == s.device?.id
-                    ToolChoice(
-                        text: d.isG502X ? "G502 X" : (d.name.hasPrefix("G305") ? "G305" : "G304"),
-                        active: current
-                    ) {
-                        if !current { s.switchDevice(d) }
-                    }.help("查看 " + d.name + " 的配置").accessibilityLabel(d.name)
-                }
-            }.padding(4).floatingControls()
+            let devices = s.devices
+            GlassSegments(
+                title: "鼠标机型",
+                labels: devices.map { $0.isG502X ? "G502 X" : ($0.name.hasPrefix("G305") ? "G305" : "G304") },
+                selected: devices.firstIndex { $0.id == s.device?.id }, step: 64,
+                descriptions: devices.map(\.name)
+            ) { index in
+                let target = devices[index]
+                if target.id != s.device?.id, s.devices.contains(target) { s.switchDevice(target) }
+            }.id(devices.map(\.id))
         } else if s.devices.count > 1 {
             Menu("已连接 \(s.devices.count) 只") {
                 ForEach(s.devices) { d in Button(d.name) { s.switchDevice(d) } }
@@ -140,6 +180,34 @@ struct AtlasWindow: View {
         }
     }
 
+    private var content: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if hasModel {
+                    modelHeader
+                    CanvasBridge(state: s).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    footer
+                } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "computermouse").font(.system(size: 48, weight: .light))
+                            .foregroundColor(.wire).accessibilityHidden(true)
+                        Text(s.scanning ? "正在识别鼠标" : (s.sleepingReceivers > 0 ? "接收器已连接" : "连接鼠标"))
+                            .font(.title2.weight(.semibold))
+                        if s.scanning {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text(s.sleepingReceivers > 0 ? "轻轻移动鼠标以唤醒设备。" : "连接外接鼠标后，Kumo 会自动载入对应配置。")
+                                .foregroundColor(.low)
+                            Button("重新检测") { s.refresh() }.primaryAction().controlSize(.large).padding(.top, 4)
+                        }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }.frame(maxWidth: .infinity)
+            SidePanel(s: s, navigation: s.navigation).frame(width: 366)
+                .background(InspectorBackground()).padding(.trailing, 12).padding(.bottom, 12)
+        }
+    }
+
     private var modelHeader: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
@@ -147,25 +215,28 @@ struct AtlasWindow: View {
                     Text(s.definition?.brand ?? "HID").tracking(1.1).foregroundColor(.wire)
                     Text("·").foregroundColor(.sub)
                     Text(s.linkName).foregroundColor(.low)
-                    Menu {
-                        Button((s.preview == nil ? "✓  " : "") + "跟随当前设备") { s.showModel(nil) }
-                        Divider()
-                        ForEach(s.library.models) { model in
-                            Button((s.preview == model.id ? "✓  " : "") + model.name) { s.showModel(model.id) }
+                    if !s.input.editingPreview {
+                        Menu {
+                            Button((s.preview == nil ? "✓  " : "") + "跟随当前设备") { s.showModel(nil) }
+                            Divider()
+                            ForEach(s.library.models) { model in
+                                Button((s.preview == model.id ? "✓  " : "") + model.name) { s.showModel(model.id) }
+                            }
+                            Divider()
+                            Button("导入机型…") { s.importMouse() }
+                            if let id = s.definition?.id { Button("导出当前机型…") { s.exportMouse(id) } }
+                        } label: {
+                            Text(s.preview == nil ? "模型预览" : "切换机型")
                         }
-                        Divider()
-                        Button("导入机型…") { s.importMouse() }
-                        if let id = s.definition?.id { Button("导出当前机型…") { s.exportMouse(id) } }
-                    } label: {
-                        Text(s.preview == nil ? "模型预览" : "切换机型")
+                        .menuStyle(.borderlessButton).fixedSize().font(.system(size: 12, weight: .medium))
+                        .help("查看其他机型或返回自动识别")
                     }
-                    .menuStyle(.borderlessButton).fixedSize().font(.system(size: 12, weight: .medium))
-                    .help("查看其他机型或返回自动识别")
                 }.font(.system(size: 11.5, weight: .semibold))
                 Text(s.heading).font(.system(size: 27, weight: .semibold)).tracking(-0.6)
                     .lineLimit(1).minimumScaleFactor(0.60).help(s.heading)
                 HStack(spacing: 9) {
-                    if s.supportsReceiverStatus && (s.lastResolution != nil || s.lastProfile != nil) {
+                    if s.supportsReceiverStatus && (s.lastResolution != nil || s.lastProfile != nil || s.lastBattery != nil) {
+                        if let battery = s.lastBattery { BatteryLabel(reading: battery) }
                         if let dpi = s.lastResolution { Label("\(String(dpi)) DPI", systemImage: "scope") }
                         if let slot = s.lastProfile { Label("板载配置 \(slot)", systemImage: "memorychip") }
                         if s.testing && s.feedback != nil { Text("已变化").foregroundColor(.wire) }
@@ -173,6 +244,8 @@ struct AtlasWindow: View {
                         Text(s.definition?.formattedSize ?? s.details)
                     }
                 }.font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundColor(.low)
+                    // The first sensor reply must not move the canvas during the reveal.
+                    .lineLimit(1).minimumScaleFactor(0.84).frame(height: 18)
                     .help(s.definition?.formattedSize ?? s.details)
             }
             Spacer(minLength: 1)
@@ -189,30 +262,22 @@ struct AtlasWindow: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 14) {
-            if s.testing {
-                Label("在画布内点按或滚动，查看右侧检测状态", systemImage: "dot.radiowaves.left.and.right")
-                    .foregroundColor(.wire)
-            } else {
-                Label("拖动旋转", systemImage: "rotate.3d")
-                Label("滚轮缩放", systemImage: "computermouse")
-                Label("Shift + 拖动平移", systemImage: "move.3d")
-            }
-            Spacer(minLength: 4)
-            HStack(spacing: 1) {
-                TinyButton(icon: "minus", help: "缩小") { s.zoom(1 / 1.15) }
-                Button {
-                    s.orbit.zoom = 1
-                    s.orbit.pan = .zero
-                } label: {
-                    Text("\(Int((s.orbit.zoom*100).rounded()))%").frame(width: 46, height: 29)
-                        .font(.system(size: 12.5, weight: .semibold)).monospacedDigit().foregroundColor(.ink)
-                }.buttonStyle(.plain).help("恢复原始缩放")
-                TinyButton(icon: "plus", help: "放大") { s.zoom(1.15) }
-                Divider().frame(height: 15).padding(.horizontal, 5)
-                TinyButton(icon: "viewfinder", help: "复位视角（双击画布）") { s.setView(.iso) }
-            }.padding(4).floatingControls().fixedSize()
-        }.font(.system(size: 12)).foregroundColor(.low).padding(.horizontal, 26).padding(.vertical, 16)
+        VStack(spacing: 9) {
+            CameraBar(
+                views: Pose.allCases, orbit: $s.orbit, revision: s.modelRevision,
+                preview: { if s.scrubPose != $0 { s.scrubPose = $0 } },
+                choose: { s.setView($0) }, zoom: s.zoom)
+            HStack(spacing: 14) {
+                if s.testing {
+                    Label("在画布内点按或滚动，查看右侧检测状态", systemImage: "dot.radiowaves.left.and.right")
+                        .foregroundColor(.wire)
+                } else {
+                    Label("拖动旋转", systemImage: "rotate.3d")
+                    Label("滚轮缩放", systemImage: "computermouse")
+                    Label("Shift + 拖动平移", systemImage: "move.3d")
+                }
+            }.font(.system(size: 12)).foregroundColor(.low).frame(height: 16)
+        }.padding(.top, 8).padding(.bottom, 16)
     }
 }
 struct DeviceDetails: View {
@@ -226,6 +291,7 @@ struct DeviceDetails: View {
                 detail("VID / PID", String(format: "%04X : %04X", device.vendorID, device.productID))
                 detail("HID 按键容量", device.reportedButtons.map { String($0) } ?? "未报告")
                 if !s.showingPreview, let dpi = s.lastResolution { detail("当前分辨率", "\(dpi) DPI") }
+                if !s.showingPreview, let battery = s.lastBattery { detail("鼠标电量", battery.descriptionText) }
                 if !s.showingPreview, let bank = s.lastProfile { detail("板载配置", "\(bank)") }
                 if device.isG502X { detail("实体布局", "9 个 G 键 + 2 个滚轮侧倾键") }
                 if device.isG304 { detail("实体布局", "6 个按键，含滚轮按压") }

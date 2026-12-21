@@ -79,7 +79,7 @@ struct WheelPreview: View {
                         .font(.system(size: 14, weight: .medium)).frame(width: 32, height: 30)
                         .background(Color.inset, in: RoundedRectangle(cornerRadius: 7))
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain).help(label).accessibilityLabel(label)
+                }.buttonStyle(PanelButtonStyle()).help(label).accessibilityLabel(label)
             }
         }.padding(.horizontal, 12).frame(height: 58)
             .background(Color.inset, in: RoundedRectangle(cornerRadius: 12))

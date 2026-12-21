@@ -1,8 +1,9 @@
 import SwiftUI
 
 struct ApplicationScope: View {
-    @ObservedObject var input: InputController
+    let input: InputController
     let buttons: Bool
+    @ObservedObject var updates: PanelUpdates
     private var inherited: Bool {
         guard let app = input.selectedRule else { return false }
         return buttons ? app.buttons == nil : app.inherit
@@ -16,12 +17,19 @@ struct ApplicationScope: View {
             $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
         }
     }
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 14, weight: .medium))
+            .frame(width: 32, height: 32).preferenceGroup(radius: 9)
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Menu {
                     Button((input.scope == nil ? "✓  " : "") + "所有应用") { input.chooseScope(nil) }
                     Divider()
+                    if input.preset.rules.isEmpty {
+                        Button("添加应用规则…") { input.chooseApp() }
+                    }
                     ForEach(input.preset.rules, id: \.path) { app in
                         Button(
                             (app.path == input.scope ? "✓  " : "") + InputController.title(app)
@@ -29,11 +37,17 @@ struct ApplicationScope: View {
                         ) { input.chooseScope(app.path) }
                     }
                 } label: {
-                    Label(input.scopeTitle, systemImage: input.scope == nil ? "square.grid.2x2" : "app").lineLimit(1)
+                    HStack(spacing: 8) {
+                        Image(systemName: input.scope == nil ? "square.grid.2x2" : "app")
+                        Text(input.scopeTitle).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 2)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.sub)
+                    }
+                    .font(.system(size: 13, weight: .medium)).padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity).frame(height: 32).preferenceGroup(radius: 10)
                 }
-                .menuStyle(.borderlessButton).font(.system(size: 13, weight: .medium))
-                .frame(maxWidth: .infinity).padding(.horizontal, 12).frame(height: 32)
-                .preferenceGroup(radius: 10)
+                .panelMenu().accessibilityLabel("应用范围").accessibilityValue(input.scopeTitle)
                 Menu {
                     Button("选择应用或可执行文件…") { input.chooseApp() }
                     Divider()
@@ -41,10 +55,14 @@ struct ApplicationScope: View {
                         Button(url.deletingPathExtension().lastPathComponent) { input.addApps([url]) }
                     }
                 } label: {
-                    Image(systemName: "plus").frame(width: 25, height: 29)
+                    icon("plus")
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("添加应用规则")
-                if input.scope != nil { TinyButton(icon: "minus", help: "移除这条应用规则") { input.removeApp() } }
+                .panelMenu().help("添加应用规则").accessibilityLabel("添加应用规则")
+                if input.scope != nil {
+                    Button { input.removeApp() } label: { icon("minus") }
+                        .buttonStyle(PanelButtonStyle())
+                        .help("移除这条应用规则").accessibilityLabel("移除这条应用规则")
+                }
             }
             if input.scope != nil {
                 Picker(

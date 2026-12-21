@@ -44,15 +44,25 @@ final class MouseLibrary {
         init(_ file: ProfileFile) { self.file = file }
     }
     private let cache = NSCache<NSString, Cached>()
+    // Retain only the last two immutable models. NSCache can evict even the
+    // active pair between clicks, forcing a synchronous JSON decode.
+    private var recent = [ProfileFile]()
+    private func retainBuiltin(_ file: ProfileFile) {
+        recent.removeAll { $0.definition.id == file.definition.id }
+        if recent.count == 2 { recent.removeFirst() }
+        recent.append(file)
+    }
+
     private let directory: URL
     private(set) var models = MouseLibrary.builtins
     var imported: [MouseDefinition] { models.filter { !isBuiltin($0.id) } }
     private(set) var failedFiles = [String]()
-    init(directory: URL? = nil) {
-        self.directory =
-            directory
-            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Kumo/Mice", isDirectory: true)
+    static func userDirectory(preview: Bool) -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(preview ? "KumoEditPreview/Mice" : "Kumo/Mice", isDirectory: true)
+    }
+    init(directory: URL = MouseLibrary.userDirectory(preview: false)) {
+        self.directory = directory
         cache.countLimit = 3
     }
     func isBuiltin(_ id: String) -> Bool { Self.builtins.contains { $0.id == id } }
@@ -74,6 +84,7 @@ final class MouseLibrary {
         failedFiles = []
         models = Self.builtins
         cache.removeAllObjects()
+        recent.removeAll()
         guard FileManager.default.fileExists(atPath: directory.path) else { return }
         do {
             let paths = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
@@ -90,12 +101,32 @@ final class MouseLibrary {
             }
         } catch { failedFiles.append("Mice") }
     }
+    // Only bundled files are immutable. Imports can be replaced while a
+    // window is open, so never read them speculatively or key them by ID.
+    func prepareBuiltin(_ id: String, completion: @escaping (Shell?) -> Void) {
+        guard isBuiltin(id) else { completion(nil); return }
+        if let cached = recent.first(where: { $0.definition.id == id }) {
+            completion(cached.shell)
+            return
+        }
+        let url = location(id)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let file = try? ProfileFile(data: ProfileFile.read(url), builtin: true)
+            DispatchQueue.main.async { [weak self] in
+                guard let file, file.definition.id == id else { completion(nil); return }
+                self?.retainBuiltin(file)
+                completion(file.shell)
+            }
+        }
+    }
     func file(_ id: String) throws -> ProfileFile {
         guard definition(id) != nil else { throw ProfileError("未找到指定机型。") }
         if let cached = cache.object(forKey: id as NSString) { return cached.file }
+        if let file = recent.first(where: { $0.definition.id == id }) { return file }
         let file = try ProfileFile(data: ProfileFile.read(location(id)), builtin: isBuiltin(id))
         guard file.definition.id == id else { throw ProfileError("配置文件与机型不匹配。") }
-        cache.setObject(Cached(file), forKey: id as NSString)
+        if isBuiltin(id) { retainBuiltin(file) }
+        else { cache.setObject(Cached(file), forKey: id as NSString) }
         return file
     }
     func remember(_ file: ProfileFile) {

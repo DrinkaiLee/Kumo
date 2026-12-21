@@ -8,12 +8,17 @@ a standalone preferences store, independent lifecycle, a new interface and monit
 The original UI, distribution and update services are not part of the input engine.
 See ScrollingEngine.txt and ThirdParty.txt for notices.
 
-Kumo v1.0
+Kumo
 Copyright (c) 2026 DrinkaiLee and contributors.
 Unless otherwise indicated, Kumo is licensed under CC BY-NC 4.0.
 Full terms are included in Kumo.txt and at
 https://creativecommons.org/licenses/by-nc/4.0/legalcode.en
 Third-party components retain their original notices and licenses.
+
+Keyboard sounds from Mechvibes (https://mechvibes.com)
+Cherry MX Red and Brown recordings by Hai Nguyen, adapted under CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+See Resources/KeySounds/Notice.txt for sources and changes.
 
 Additional changes for this release include live receiver status, importable
 3D models and controls, removal of the inherited receiver and control-name

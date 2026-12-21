@@ -12,10 +12,14 @@ struct PreferenceBridge {
     // Do not rely on display names, executable names or the OS language.
     private static let domains = ["com.caldis.Mos", "local.mos.wps.shiftwheel.trial1"]
     static var runningTool: NSRunningApplication? {
-        NSWorkspace.shared.runningApplications.first { app in
-            guard !app.isTerminated, let id = app.bundleIdentifier else { return false }
-            return domains.contains(id) && app.processIdentifier != ProcessInfo.processInfo.processIdentifier
+        // The session heartbeat runs on the event tap thread. Query only
+        // known conflicts instead of fetching every process's dynamic state.
+        for id in domains {
+            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: {
+                $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated
+            }) { return app }
         }
+        return nil
     }
     static var running: Bool { runningTool != nil }
     private static var installedID: String? {

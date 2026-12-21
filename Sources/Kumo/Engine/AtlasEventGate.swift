@@ -17,14 +17,28 @@ enum AtlasEventGate {
     static weak var activeMonitor: MonitorWindowController?
     static let permission = InputPermissionGate(leaseDuration: 5)
 
-    static var isRunning: Bool {
-        let buttons = ButtonCore.shared
+    // A mouse-only session still receives modifier changes and button events.
+    // Do not request ordinary key presses without input monitoring access.
+    static func eventMask(_ requested: CGEventMask, keyboard: Bool) -> CGEventMask {
+        let keys = CGEventMask(1 << CGEventType.keyDown.rawValue) | CGEventMask(1 << CGEventType.keyUp.rawValue)
+        return keyboard ? requested : requested & ~keys
+    }
+
+    private static var primaryTaps: [Interceptor?] {
         let scroll = ScrollCore.shared
-        return scroll.isActive && buttons.isActive &&
-            scroll.scrollEventInterceptor?.isRunning() == true &&
-            scroll.mouseEventInterceptor?.isRunning() == true &&
-            scroll.hotkeyEventInterceptor?.isRunning() == true &&
-            buttons.dispatchInterceptor?.isRunning() == true
+        return [scroll.scrollEventInterceptor, scroll.mouseEventInterceptor,
+                scroll.hotkeyEventInterceptor, ButtonCore.shared.dispatchInterceptor]
+    }
+
+    static var isRunning: Bool {
+        ScrollCore.shared.isActive && ButtonCore.shared.isActive &&
+            primaryTaps.allSatisfy { $0?.isRunning() == true }
+    }
+
+    static func repair() -> Bool {
+        guard permission.isAuthorized && AXIsProcessTrusted() else { return false }
+        for case let tap? in primaryTaps where !tap.isRunning() { tap.restart() }
+        return isRunning
     }
 
     static func isSynthetic(_ event: CGEvent) -> Bool {

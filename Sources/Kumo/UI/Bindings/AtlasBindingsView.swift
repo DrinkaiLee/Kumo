@@ -1,22 +1,40 @@
 import AppKit
 import SwiftUI
 
+/// The editor belongs to the window. Hiding or recycling a panel must not
+/// detach its sheet or replace its draft with the row under the pointer.
+struct KeyEditorPresentation: ViewModifier {
+    @ObservedObject var input: InputController
+    func body(content: Content) -> some View {
+        content.sheet(item: $input.editor) { selection in
+            AtlasKeyEditor(
+                title: selection.control.label + "  " + selection.control.title,
+                scope: input.scopeTitle, trigger: selection.trigger, existing: selection.saved,
+                onSave: { input.commit($0, for: selection) }, onCancel: { input.closeEditor() }
+            )
+        }
+    }
+}
+
 /// One sheet per key. The caller owns both the row identity and dismissal.
 struct AtlasKeyEditor: View {
     let title: String
     let scope: String
     let onSave: (ButtonBinding) -> Void
     let onCancel: () -> Void
+    let onReset: (() -> Void)?
     @StateObject private var edit: AtlasBindingsDraft
 
     init(
         title: String, scope: String, trigger: RecordedEvent, existing: ButtonBinding?,
-        onSave: @escaping (ButtonBinding) -> Void, onCancel: @escaping () -> Void
+        onSave: @escaping (ButtonBinding) -> Void, onCancel: @escaping () -> Void,
+        onReset: (() -> Void)? = nil
     ) {
         self.title = title
         self.scope = scope
         self.onSave = onSave
         self.onCancel = onCancel
+        self.onReset = onReset
         _edit = StateObject(wrappedValue: AtlasBindingsDraft(trigger: trigger, existing: existing))
     }
 
@@ -29,7 +47,10 @@ struct AtlasKeyEditor: View {
                 Text(scope).font(.system(size: 12, weight: .medium)).foregroundColor(.sub)
                     .lineLimit(1).truncationMode(.middle).help(scope)
             }
-            if edit.trigger.type == .mouse {
+            if edit.trigger.type == .keyboard {
+                Text(triggerHint).font(.system(size: 12)).foregroundColor(.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if edit.trigger.type == .mouse {
                 switch edit.trigger.code {
                 case 0, 1: warning("更改左右键会影响点按和拖动。按住 ⇧ + ⌥ 可临时恢复。", symbol: "exclamationmark.triangle.fill")
                 case 102, 103, 106...109: warning("附加动作，鼠标原有的板载功能仍可能执行。", symbol: "info.circle.fill")
@@ -49,6 +70,15 @@ struct AtlasKeyEditor: View {
             controls
         }.padding(20).frame(width: 472, height: 528)
             .foregroundColor(.ink).background(.regularMaterial)
+    }
+
+    private var triggerHint: String {
+        if LaunchOptions.editablePreview { return "此版本只保存预览配置。请在 Kumo 正式版中设置实体键盘映射。" }
+        if edit.trigger.code == 57 { return "切换大写锁定时执行动作，原有锁定功能保留。" }
+        if KeyCode.modifierKeys.contains(edit.trigger.code) {
+            return "单独轻按并松开时执行，按住配合其他按键或滚轮仍使用原功能。"
+        }
+        return "保存后按实体键执行，原有组合键保留。点按模型可再次编辑。"
     }
 
     private func warning(_ message: String, symbol: String) -> some View {
@@ -72,7 +102,9 @@ struct AtlasKeyEditor: View {
                     .foregroundColor(.wire)
                     .background(Color.paper, in: RoundedRectangle(cornerRadius: 10))
             }
-            Text("可从菜单手动选择，也可点「录制」后按下组合键。按 Esc 取消，10 秒后自动结束。")
+            Text(LaunchOptions.editablePreview && edit.trigger.type != .keyboard
+                ? "在菜单中选择按键，再点选修饰键。预览不会监听全局输入。"
+                : "可从菜单手动选择，也可点「录制」后按下组合键。按 Esc 取消，10 秒后自动结束。")
                 .font(.system(size: 12)).foregroundColor(.sub).lineSpacing(3).fixedSize(
                     horizontal: false, vertical: true)
         }.padding(.top, 3)
@@ -129,6 +161,7 @@ struct AtlasKeyEditor: View {
             Text(summary).font(.system(size: 12, weight: .medium)).lineLimit(2)
                 .foregroundColor(canSave && edit.note.isEmpty ? .wire : .sub)
                 .frame(maxWidth: .infinity, alignment: .leading).help(summary)
+            if let onReset { Button("恢复默认", action: onReset) }
             Button("取消", action: onCancel).keyboardShortcut(.cancelAction)
             Button("保存") {
                 if let value = edit.committedBinding() { onSave(value) }
@@ -166,11 +199,14 @@ private struct AtlasBindingsKeyRow: View {
                     modifier(idx)
                 }
             }
-            AtlasBindingsRecorder(
-                mode: .adaptive,
-                validation: validation, onProblem: { edit.note = $0 }, onResult: receive
-            )
-            .frame(width: 65, height: 30)
+            if !LaunchOptions.editablePreview || edit.trigger.type == .keyboard {
+                AtlasBindingsRecorder(
+                    mode: .adaptive,
+                    localKeyboard: edit.trigger.type == .keyboard,
+                    validation: validation, onProblem: { edit.note = $0 }, onResult: receive
+                )
+                .frame(width: 65, height: 30)
+            }
         }
     }
     private var menu: some View {
@@ -186,7 +222,7 @@ private struct AtlasBindingsKeyRow: View {
                     }
                 }
             }
-            if !AtlasBindingChoice.isWheelEvent(edit.trigger) {
+            if edit.trigger.type != .keyboard && !AtlasBindingChoice.isWheelEvent(edit.trigger) {
                 Menu("单个修饰键") {
                     ForEach([56, 59, 58, 55, 63] as [UInt16], id: \.self) { code in
                         Button(AtlasBindingLabel.keyboard(code)) {
